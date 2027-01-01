@@ -1,0 +1,127 @@
+{
+ "12": {
+  "dots": 959,
+  "d_min": 0.433,
+  "d_max": 1.05,
+  "d_mean": 0.8437580813347236,
+  "dots_at_d_min": 0,
+  "dots_at_d_max": 1,
+  "fill_over_plate": 0.42595972776006696,
+  "dxf_check": {
+   "dot_count_dxf": 959,
+   "dot_count_expected": 959,
+   "count_matches": true,
+   "cut_polylines": 1,
+   "outline_bbox": [
+    -33.9,
+    -0.0,
+    0.0,
+    37.6
+   ],
+   "outline_bbox_expected": [
+    -33.900000000000006,
+    0.0,
+    0.0,
+    37.599999999999994
+   ],
+   "outline_area": 1271.996,
+   "outline_area_expected": 1271.996,
+   "dots_bbox": [
+    -33.413,
+    0.712,
+    -0.501,
+    36.887
+   ],
+   "all_dots_inside_outline_with_margin": true,
+   "d_min": 0.433,
+   "d_max": 1.05,
+   "chamfer_at_drawing_lower_left": true,
+   "fill_half_near_LED1_4_edge": 0.4332,
+   "fill_half_far_from_LED1_4_edge": 0.4187
+  }
+ },
+ "4": {
+  "dots": 959,
+  "d_min": 0.342,
+  "d_max": 1.05,
+  "d_mean": 0.7885808133472367,
+  "dots_at_d_min": 0,
+  "dots_at_d_max": 2,
+  "fill_over_plate": 0.37450001850901593,
+  "dxf_check": {
+   "dot_count_dxf": 959,
+   "dot_count_expected": 959,
+   "count_matches": true,
+   "cut_polylines": 1,
+   "outline_bbox": [
+    -33.9,
+    -0.0,
+    0.0,
+    37.6
+   ],
+   "outline_bbox_expected": [
+    -33.900000000000006,
+    0.0,
+    0.0,
+    37.599999999999994
+   ],
+   "outline_area": 1271.996,
+   "outline_area_expected": 1271.996,
+   "dots_bbox": [
+    -33.391,
+    0.712,
+    -0.487,
+    36.822
+   ],
+   "all_dots_inside_outline_with_margin": true,
+   "d_min": 0.342,
+   "d_max": 1.05,
+   "chamfer_at_drawing_lower_left": true,
+   "fill_half_near_LED1_4_edge": 0.3159,
+   "fill_half_far_from_LED1_4_edge": 0.4331
+  }
+ },
+ "compromise": {
+  "dots": 959,
+  "d_min": 0.401,
+  "d_max": 1.05,
+  "d_mean": 0.8332095933263817,
+  "dots_at_d_min": 0,
+  "dots_at_d_max": 1,
+  "fill_over_plate": 0.4160197642435285,
+  "dxf_check": {
+   "dot_count_dxf": 959,
+   "dot_count_expected": 959,
+   "count_matches": true,
+   "cut_polylines": 1,
+   "outline_bbox": [
+    -33.9,
+    -0.0,
+    0.0,
+    37.6
+   ],
+   "outline_bbox_expected": [
+    -33.900000000000006,
+    0.0,
+    0.0,
+    37.599999999999994
+   ],
+   "outline_area": 1271.996,
+   "outline_area_expected": 1271.996,
+   "dots_bbox": [
+    -33.402,
+    0.712,
+    -0.487,
+    36.859
+   ],
+   "all_dots_inside_outline_with_margin": true,
+   "d_min": 0.401,
+   "d_max": 1.05,
+   "chamfer_at_drawing_lower_left": true,
+   "fill_half_near_LED1_4_edge": 0.3769,
+   "fill_half_far_from_LED1_4_edge": 0.4551
+  }
+ },
+ "drawing_frame": "X_draw = -(x_pcb - 7.37), Y_draw = y_pcb - 9.02 (viewed from the dot side)",
+ "edge_margin_mm": 0.3
+}

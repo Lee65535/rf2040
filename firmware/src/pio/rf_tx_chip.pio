@@ -1,0 +1,113 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_tx_chip — tag TX for ISO/IEC 14443 Type B, 106 kbps: BPSK chip stream ->
+; load modulation on the MOD pin (rf_board.modulate, an init-time
+; parameter); docs/m2c-iso14b-design.md §7.2, PIO1 SM2 (shared with
+; rf_tx_felica: one tag personality per image claims SM2).
+;
+; Written fresh for rf2040 (D9) from ISO/IEC 14443-2 (PICC -> PCD, Type B:
+; BPSK of the fc/16 subcarrier, 1 etu = 128/fc = 8 subcarrier periods). A
+; chip is half a subcarrier period (8/fc); the chip encoder
+; (iso14b_picc_chips, src/iso14b/iso14b_codec.c) turns bits into the chip
+; levels, including the phase reversals, so this program only serialises.
+;
+; Clock: clk_sys / RF_TX_CHIP_CLKDIV (= RF_SYS_PER_FC, src/engine/rf_ratio.h:
+; ÷25 at 25 fc, ÷10 at 10 fc), so 1 SM cycle = 1/fc at every ratio.
+; Input: 32-bit words in the TX FIFO (joined, 8 deep), OUT shift right,
+; autopull at 32: chips LSB first (bit 0 of the first word = the first chip
+; in time, 1 = load on).
+; Output: OUT pins (base = MOD pin, count 1): the pin value IS the chip for
+; its whole 8 cycles. SET pins are configured to the same pin, so the re-arm
+; sequence's `set pins, 0` (tag.c) forces load off.
+; HIZ variant (RF_MODULATE_HIZ_OFF = 1): rf_tx_chip_add(pio, true) loads a
+; copy with OUT PINS patched to OUT PINDIRS (pin value held at 0): identical
+; timing, load on = driven low, load off = input.
+;
+; ---- cycle accounting ----
+;   SM cycle 8k:    out pins, 1 [7]   chip k -> pin (autopull refills the OSR
+;                                     in the same cycle while the FIFO has
+;                                     data: no stall at word boundaries)
+;   8k+1 .. 8k+7    delay             the pin holds chip k
+; Chip k occupies SM cycles [8k, 8k + 8) exactly, across word boundaries (a
+; word = 32 chips = 256/fc = 2 etu: the FIFO drains one word per 18.9 us).
+; Start: enabled at PC = program start with an empty OSR (tag.c re-arm), the
+; first OUT autopulls word 0 and drives chip 0 in SM cycle 0:
+; RF_TX_CHIP_LEAD_CYCLES = 0 (tests/host/test_pio_sim.py). Not modelled
+; (constant, < 1/fc): enable-write -> first SM tick (CLKDIV_RESTART) and the
+; OUT -> pad latency.
+; Stall: when the FIFO is empty at an OUT that needs a refill, the SM stalls
+; at the OUT (FDEBUG TXSTALL) and the pin HOLDS ITS LAST LEVEL (as
+; rf_tx_felica): frames therefore end with ISO14B_PICC_TAIL_CHIPS (>= 2)
+; load-off chips, and a mid-frame underrun stretches a chip (tag.c reports
+; RF_TIMEOUT for it). Unused tail bits of the last word are emitted as
+; further chips until the SM is disabled (tag.c masks them to 0 = load off).
+; 1 instruction (PIO1: rf_rx_pause 15 + rf_tx_manchester 10 + rf_ws2812 4 +
+; rf_tx_felica 1 + rf_tx_chip 1 = 31 of 32, asserted by test_pio_sim.py; an
+; image loads at most one of the last two, the claim of SM2 decides).
+
+.program rf_tx_chip
+.wrap_target
+    out pins, 1 [7]         ; one chip = 8 SM cycles = 8/fc
+.wrap
+
+% c-sdk {
+/* Timing (derived above, verified cycle-exactly by tests/host/test_pio_sim.py),
+ * in SM cycles = 1/fc. The clock divider is passed to
+ * rf_tx_chip_program_init() (RF_TX_CHIP_CLKDIV, rf_ratio.h). */
+#define RF_TX_CHIP_CYCLES       8u  /* SM cycles per chip (half a subcarrier period) */
+#define RF_TX_CHIP_LEAD_CYCLES  0u  /* SM enable -> cycle 0 of the first chip */
+
+/* Load the program into `pio`: as is, or (oe_mode, RF_MODULATE_HIZ_OFF = 1) a
+ * RAM copy with OUT PINS patched to OUT PINDIRS. Returns the offset, or -1
+ * if it does not fit (pio_can_add_program) or the SDK refuses it. */
+static inline int rf_tx_chip_add(PIO pio, bool oe_mode)
+{
+    uint16_t insn[sizeof(rf_tx_chip_program_instructions) /
+                  sizeof(rf_tx_chip_program_instructions[0])];
+    pio_program_t prog = rf_tx_chip_program;
+    if (oe_mode) {
+        for (uint i = 0; i < prog.length; i++) {
+            uint16_t w = rf_tx_chip_program_instructions[i];
+            /* OUT (major 0b011) with destination PINS (bits 7:5 = 000) ->
+             * destination PINDIRS (100); count and delay unchanged. */
+            if ((w & 0xe0e0u) == 0x6000u) {
+                w = (uint16_t)(w | 0x0080u);
+            }
+            insn[i] = w;
+        }
+        prog.instructions = insn;   /* pio_add_program copies it */
+    }
+    if (!pio_can_add_program(pio, &prog)) {
+        return -1;
+    }
+    int off = pio_add_program(pio, &prog);
+    return off < 0 ? -1 : off;
+}
+
+/* Configure (not start) the chip TX SM: OUT base = pin, count 1; SET base =
+ * pin, count 1 (re-arm `set pins|pindirs, 0`); OUT shift right, autopull at
+ * 32; TX FIFO joined (8 deep); integer clock divider `clkdiv` (pass
+ * RF_TX_CHIP_CLKDIV = clk_sys / fc). Pin value 0 and pindir = oe_mode ?
+ * input : output, i.e. load off in both modes. Leaves the SM disabled at
+ * PC = offset; does not change the GPIO function. Returns false if the SDK
+ * refuses. Frame: preload (word 0 in the FIFO before enable, OSR empty),
+ * enable; chip k starts RF_TX_CHIP_LEAD_CYCLES + 8 k SM cycles after
+ * enable. Next frame: disable + re-arm (tag.c) or call this again. */
+static inline bool rf_tx_chip_program_init(PIO pio, uint sm, uint offset, uint pin,
+                                           bool oe_mode, uint32_t clkdiv)
+{
+    pio_sm_config c = rf_tx_chip_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, pin, 1);
+    sm_config_set_set_pins(&c, pin, 1);
+    sm_config_set_out_shift(&c, true, true, 32);    /* right, autopull, 32 */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+
+    pio_sm_set_enabled(pio, sm, false);
+    pio_sm_set_pins_with_mask(pio, sm, 0u, 1u << pin);           /* value 0 */
+    if (pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, !oe_mode) != PICO_OK) {
+        return false;
+    }
+    return pio_sm_init(pio, sm, offset, &c) == PICO_OK;
+}
+%}

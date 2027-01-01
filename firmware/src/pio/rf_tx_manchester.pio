@@ -1,0 +1,146 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_tx_manchester — tag TX: Manchester half-bit stream -> fc/16 load
+; modulation on the MOD pin (rf_board.modulate, an init-time parameter;
+; FR-14A-2, docs/m2a-design.md §8, D10).
+;
+; Clean-room (rule R2): written fresh from ISO/IEC 14443-2 (PICC -> PCD,
+; 106 kbit/s: OOK subcarrier fs = fc/16, bit = 128/fc, Manchester halves of
+; 64/fc) and docs/m2a-design.md §8. Independent design.
+;
+; Clock: clk_sys / RF_TX_MANCHESTER_CLKDIV (src/engine/rf_ratio.h: ÷25 at
+; clk_sys = 25 fc, ÷10 at 10 fc), so 1 SM cycle = 1/fc (73.75 ns) at every
+; supported clock ratio; every delay and count below is in 1/fc.
+; Input: 32-bit words in the TX FIFO (joined, 8 deep), OUT shift right,
+; autopull at 32: half-bit symbols LSB-first (bit 0 of the first word = first
+; half), as produced by iso14a_manchester_halves().
+; Output (one SET pin, "load on" = SET value 1):
+;   1 symbol: load on in cycles [0,8) [16,24) [32,40) [48,56) of its 64,
+;             off in [8,16) [24,32) [40,48) [56,64)  (4 periods, 50 % duty);
+;   0 symbol: load off for all 64 cycles.
+; Every symbol is exactly 64 cycles (OUT, autopull and JMP overhead included,
+; across word boundaries and for every pair 11/10/01/00), so a run of 1
+; symbols is one phase-continuous fc/16 square wave. Load is off at every
+; OUT, so an empty FIFO stalls the SM at the OUT with load off (frame end;
+; FDEBUG TXSTALL). Unused tail bits of the last word are 0 symbols and are
+; emitted (each 64 cycles) before that stall.
+; HIZ variant (RF_MODULATE_HIZ_OFF=1): rf_tx_manchester_add(pio, true) loads
+; a copy with every `set pins, v` patched to `set pindirs, v` (pin value held
+; at 0): identical timing, load on = pin driven low, load off = input.
+;
+; ---- cycle accounting (cycle 0 = first load-on cycle of a symbol; the
+;      decode of symbol n+1 overlaps the last off phase of symbol n) ----
+;   61 (prev)  sym:   out x, 1          next half-bit -> X (autopull: no
+;                                       stall while the FIFO holds data)
+;   62 (prev)         set y, 2          3 loop passes + 1 unrolled pulse
+;   63 (prev)         jmp !x idle
+;   "1":  0.. 7  pulse: set pins, 1 [7]   load on  (8 cycles)
+;         8..14         set pins, 0 [6]   load off (7)
+;        15             jmp y-- pulse     16 per pass; passes start at 0/16/32,
+;                                         falls through at 47 (Y was 0)
+;        48..55         set pins, 1 [7]   4th pulse
+;        56..60         set pins, 0 [4]   -> .wrap -> out at 61 = next "61"
+;   "0":  0..31  idle:  nop [31]          load stays off (it is off at every
+;        32..60         jmp sym [28]      OUT) -> out at 61
+; Both paths: 61 -> 61 + 64. The pin changes only at cycles 0/8/16/.../56
+; of "1" symbols, so 1->1 boundaries continue the 16-cycle period exactly.
+;
+; Start: the SM is enabled at PC = program start (`sym`): out at SM cycle 0,
+; set y at 1, jmp at 2, first symbol cycle 0 = SM cycle 3
+; (RF_TX_MANCHESTER_LEAD_CYCLES = 3; tests/host/test_pio_sim.py). Symbol k
+; starts at SM cycle 3 + 64 k. Not modelled (constant, < 1/fc): enable-write
+; to first SM tick latency (<= one divider period with CLKDIV_RESTART, i.e.
+; < 1/fc at both ratios) and the SET -> pad output latency (a few clk_sys).
+; Assumes the RP2040 OSR is empty after SM restart (pio_sm_init) so the first
+; OUT autopulls word 0 (as rf_ws2812 relies on).
+; 10 instructions.
+
+.program rf_tx_manchester
+
+.wrap_target
+sym:
+    out x, 1                    ; 61: next half-bit (LSB first)
+    set y, 2                    ; 62: 3 looped pulses + 1 unrolled
+    jmp !x idle                 ; 63
+pulse:
+    set pins, 1 [7]             ; 0..7    (16, 32)  load on
+    set pins, 0 [6]             ; 8..14   (24, 40)  load off
+    jmp y-- pulse               ; 15      (31, 47 falls through)
+    set pins, 1 [7]             ; 48..55  load on
+    set pins, 0 [4]             ; 56..60  load off
+.wrap
+idle:
+    nop [31]                    ; 0..31   load off
+    jmp sym [28]                ; 32..60
+
+% c-sdk {
+/* Timing (derived above, verified cycle-exactly by tests/host/test_pio_sim.py),
+ * in SM cycles = 1/fc. The clock divider is NOT defined here: it depends on
+ * the build's clock ratio and is passed to rf_tx_manchester_program_init()
+ * (RF_TX_MANCHESTER_CLKDIV = RF_SYS_PER_FC, rf_ratio.h). */
+#define RF_TX_MANCHESTER_HALF_CYCLES  64u  /* SM cycles per half-bit symbol */
+#define RF_TX_MANCHESTER_LEAD_CYCLES   3u  /* SM enable -> cycle 0 of the first symbol */
+
+/* Load the program into `pio`: the program itself, or (oe_mode, i.e.
+ * RF_MODULATE_HIZ_OFF=1) a RAM copy with every SET PINS patched to SET
+ * PINDIRS. Returns the offset, or -1 if it does not fit
+ * (pio_can_add_program) or the SDK refuses it. */
+static inline int rf_tx_manchester_add(PIO pio, bool oe_mode)
+{
+    uint16_t insn[sizeof(rf_tx_manchester_program_instructions) /
+                  sizeof(rf_tx_manchester_program_instructions[0])];
+    pio_program_t prog = rf_tx_manchester_program;
+    if (oe_mode) {
+        for (uint i = 0; i < prog.length; i++) {
+            uint16_t w = rf_tx_manchester_program_instructions[i];
+            /* SET (major 0b111) with destination PINS (bits 7:5 = 000) ->
+             * destination PINDIRS (100); data and delay unchanged. */
+            if ((w & 0xe0e0u) == 0xe000u) {
+                w = (uint16_t)(w | 0x0080u);
+            }
+            insn[i] = w;
+        }
+        prog.instructions = insn;   /* pio_add_program copies it */
+    }
+    if (!pio_can_add_program(pio, &prog)) {
+        return -1;
+    }
+    int off = pio_add_program(pio, &prog);
+    return off < 0 ? -1 : off;
+}
+
+/* Configure (not start) the TX SM: SET base = pin, count 1; OUT shift right,
+ * autopull at 32; TX FIFO joined (8 deep); integer clock divider `clkdiv`
+ * (pass RF_TX_MANCHESTER_CLKDIV = clk_sys / fc, no fraction: the subcarrier
+ * must be exactly fc/16). Pin output value 0 and
+ * pindir = oe_mode ? input : output, i.e. load off in both modes. Leaves the
+ * SM disabled at PC = offset (program start) with FIFOs and FDEBUG flags
+ * cleared; does NOT change the GPIO function (pio_gpio_init is the caller's
+ * job when a tag session starts). Returns false if the SDK refuses.
+ *
+ * Frame: preload up to 8 words (the first one must be in the FIFO before
+ * enable), enable; symbol k starts RF_TX_MANCHESTER_LEAD_CYCLES + 64 k SM
+ * cycles after enable. Keep the FIFO from running empty until the last word
+ * is queued (an underrun stalls at load off and stretches the frame). Done =
+ * TX FIFO empty and FDEBUG TXSTALL (bit PIO_FDEBUG_TXSTALL_LSB + sm) set; the
+ * stall starts at cycle 61 of the last emitted symbol (tail bits of the last
+ * word included), load off. Next frame: disable, clear TXSTALL (write 1),
+ * pio_sm_restart + pio_sm_clkdiv_restart + pio_sm_exec(jmp offset) (or call
+ * this function again), preload, enable. */
+static inline bool rf_tx_manchester_program_init(PIO pio, uint sm, uint offset, uint pin,
+                                                 bool oe_mode, uint32_t clkdiv)
+{
+    pio_sm_config c = rf_tx_manchester_program_get_default_config(offset);
+    sm_config_set_set_pins(&c, pin, 1);
+    sm_config_set_out_shift(&c, true, true, 32);    /* right, autopull, 32 */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+
+    pio_sm_set_enabled(pio, sm, false);
+    pio_sm_set_pins_with_mask(pio, sm, 0u, 1u << pin);           /* value 0 */
+    if (pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, !oe_mode) != PICO_OK) {
+        return false;
+    }
+    return pio_sm_init(pio, sm, offset, &c) == PICO_OK;
+}
+%}

@@ -1,0 +1,7 @@
+# Working import of the standalone 1.0.0 project, including local EasyEDA state.
+/EasyEDA-local/
+
+# Local export and simulation scripts
+/package.py
+/sweep.py
+/generated/

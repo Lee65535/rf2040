@@ -1,0 +1,18 @@
+; SPDX-License-Identifier: MIT
+;
+; OPSCO SK6812D-EC3210R (A/1, section 10).
+; 12.5 MHz SM, 16 cycles per bit, GRB. Retain the 300 us reset in leds.c.
+; High times at DIN before accounting for Q2 delays are 320 and 800 ns.
+; The LED data pad uses the existing GPIO output inversion.
+
+.program rf_ws2812
+.side_set 1
+
+.wrap_target
+bitloop:
+    out x, 1        side 0 [5]  ; six low cycles at the end of either bit
+    jmp !x is_zero  side 1 [3]  ; four high cycles
+    jmp bitloop     side 1 [5]  ; one adds six high cycles
+is_zero:
+    nop             side 0 [5]  ; zero adds six low cycles
+.wrap

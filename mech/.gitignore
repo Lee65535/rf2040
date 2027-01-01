@@ -1,0 +1,3 @@
+*.py
+__pycache__/
+cad/_cache/

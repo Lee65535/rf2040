@@ -1,0 +1,24 @@
+{
+ "files": [
+  "rho_12.npy",
+  "rho_4.npy",
+  "rho_compromise.npy"
+ ],
+ "meaning": "dot area fill fraction on the LGP bottom face, array[ix, iy]",
+ "frame": "PCB frame (top view), mm; ix along +x, iy along +y",
+ "shape": [
+  34,
+  38
+ ],
+ "x0": 7.37,
+ "y0": 9.02,
+ "dx": 0.9970588235294119,
+ "dy": 0.9894736842105262,
+ "cell_centres": "x0 + (ix + 0.5) * dx, y0 + (iy + 0.5) * dy",
+ "fill_range": [
+  0.056681230132319314,
+  0.6943450691209117
+ ],
+ "hex_pitch": 1.2,
+ "dot_diameter": "d = sqrt(4 * rho * pitch^2 * sqrt(3)/2 / pi), clipped to DOT_D_MIN..DOT_D_MAX; rho = 0: no dot"
+}

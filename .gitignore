@@ -1,0 +1,22 @@
+# Third-party trees (pinned in firmware/README.md: pico-sdk 2.3.1 @ 079c6f3, GCC 14.2.1)
+/pico-sdk/
+/tool/
+
+# Build outputs
+/firmware/build/
+/firmware/build-*/
+*.uf2
+*.bin
+*.elf
+
+# Host-test outputs
+/firmware/tests/host/out/
+/firmware/tests/host/out-*/
+__pycache__/
+*.pyc
+
+# Local timing calculations
+/firmware/docs/numbers15693.py
+
+# Local EasyEDA recovery snapshots
+/.easyeda-backup/

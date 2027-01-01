@@ -1,0 +1,52 @@
+Recheck with jlc/position.csv and the existing shell STEP files
+PASS  Order outline and four plated Ø2.20 mounting centers
+PASS  66 placement centers matched to position.csv, J2 absent
+PASS  base to carrier parts min 1.600 mm
+PASS  lid to carrier parts min 0.450 mm
+
+Original shell export (66 components)
+PASS  Both shells valid
+PASS  Inlay volume equals full lid
+PASS  Order outline and four plated Ø2.20 mounting centers
+PASS  62 order positions and 4 separately modeled parts checked, J2 absent
+PASS  Base closed mesh 10.071 cm³
+PASS  Reflector closed mesh 0.398 cm³
+PASS  Lid closed mesh 6.877 cm³
+PASS  Cover closed mesh 4.373 cm³
+PASS  Diffuser closed mesh 2.479 cm³
+PASS  Waves closed mesh 0.018 cm³
+PASS  RGB closed mesh 0.007 cm³
+PASS  One 0.20 or two 0.10 mm layers; both holes open throughout
+PASS  Base downward faces above bed at [0.8, 1.0, 1.2]
+PASS  Lid downward faces above bed at [1.8]
+PASS  25 lid cross sections, color union vs single STL and overlap < 0.15 mm² per layer
+PASS  3MF strict readback, base + reflector + four registered lid volumes
+PASS  Assembly STEP exported
+PASS  PCB flush on floor Z=-1.60, Zero underside clearance 0.600 mm
+PASS  Base height 5.0 mm, combined thickness 8.2 mm
+PASS  LED row open to the inner roof, both guide stops retained
+PASS  Four shoulders retain the guide at Z2.4, LED edge unobstructed
+PASS  base clears carrier
+PASS  base to Zero STEP min 0.381 mm
+PASS  base to carrier parts min 1.600 mm
+PASS  lid clears carrier
+PASS  lid to Zero STEP min 0.259 mm
+PASS  lid to carrier parts min 0.450 mm
+PASS  Base four 1.90 mm walls, 10.5 × 3.8 R1.55 port, 13.2 × 1.4 recess
+PASS  Lid four 1.90 mm walls, 10.5 × 3.8 R1.55 port, 13.2 × 1.4 recess
+PASS  Socket protrudes past recess floor by 0.166 mm; centered 12 × 7 grip clears at 0.15 mm
+PASS  Zero X -0.5 mm: module gap 0.259 mm, 12 × 7 grip gap 0.100 mm at 0.15 mm
+PASS  Zero yaw -2°: module gap 0.259 mm, 12 × 7 grip gap 0.099 mm at 0.15 mm
+PASS  Zero X +0.5 mm: module gap 0.259 mm, 12 × 7 grip gap 0.100 mm at 0.15 mm
+PASS  Zero yaw +2°: module gap 0.259 mm, 12 × 7 grip gap 0.098 mm at 0.15 mm
+PASS  No shell overlap
+PASS  Twin spring lobes: 0.20 mm travel on insertion, 0.10 at Z0.40, 0.08 preload on flanks
+PASS  22 mm spans, nominal peak bending strain estimate 0.50%; 0.8 mm bridge relief
+PASS  Reflector tabs on Ø3.6 locator ends, four posts still bear on PCB
+PASS  Reflector between PCB and PMMA, free of relaxed clips and bosses
+PASS  guide to components min 0.280 mm
+PASS  reflector to components min 0.350 mm
+PASS  Rigid guide cavity ±0.13 X, ±0.20 Y, 0.20 Z (18 poses, springs excluded)
+PASS  Reflector fits at four lateral offsets; both latch notches clear
+PASS  LED gap 0.28 nominal, 0.15..0.41 at stops (fixed PCB)
+PASS  4 × M2×4 thread core, head Ø4.0 × 0.7, 1.6 engagement, 0.1 head inset, 0.3 radial clearance

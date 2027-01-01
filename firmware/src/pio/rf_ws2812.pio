@@ -1,0 +1,29 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_ws2812 — WS2812-protocol RGB LED serial output (BEH-DIAG-2, D1-a).
+;
+; Target part: SK6812-EC20 (Rev B4; Rev B3 was WS2812B-4020-V6, earlier
+; WS2813B-2121-V6). SK6812 typical timing (datasheet not read, hardware.md
+; §3.6): T0H 0.3 us, T1H 0.6 us +-0.15 (0.45-0.75), bit 1.25 us, RESET > 80 us,
+; GRB. The output below (T0H 320 ns, T1H 640 ns, bit 1.28 us, 300 us latch)
+; also meets the WS2812B limits (T0H 220-380, T1H 580-1000, RESET > 280 us).
+; T1H and the colour order are bench checks. The fractional SM divider
+; (27.12 | 10.848) dithers each edge by <= 1 clk_sys (3 | 7.4 ns).
+; SM clock 12.5 MHz (80 ns/cycle), one bit = 16 cycles = 1.28 us:
+;   "0" bit: high 4 cycles (320 ns), low 12 cycles (960 ns)
+;   "1" bit: high 8 cycles (640 ns), low  8 cycles (640 ns)
+; Data is shifted out MSB-first from 24-bit GRB words left-justified in
+; the 32-bit OSR (autopull at 24 bits). An idle FIFO stalls on `out` with
+; the line low (side 0); >= 280 us of low latches the frame.
+
+.program rf_ws2812
+.side_set 1
+
+.wrap_target
+bitloop:
+    out x, 1        side 0 [7]  ; low tail of previous bit (8 cycles)
+    jmp !x is_zero  side 1 [3]  ; rising edge, high 4 cycles
+    jmp bitloop     side 1 [3]  ; "1": stay high 4 more (8 high total)
+is_zero:
+    nop             side 0 [3]  ; "0": low 4 (12 low total with out)
+.wrap

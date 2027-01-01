@@ -1,0 +1,175 @@
+[   0.0 s] checks
+[  40.2 s]   energy closes: True True  TIR passes: True
+[  40.2 s] A baseline
+[  48.5 s]   uniform 0.15 / 12 LEDs: eff 0.1691 zone 0.843 smooth 0.865..1.416
+[  56.1 s]   uniform 0.15 / 4 LEDs: eff 0.1595 zone 0.741 smooth 0.812..2.191
+[  63.2 s]   uniform 0.30 / 12 LEDs: eff 0.2221 zone 0.824 smooth 0.847..1.313
+[  70.6 s]   uniform 0.30 / 4 LEDs: eff 0.2155 zone 0.662 smooth 0.790..1.954
+[  77.9 s]   uniform 0.60 / 12 LEDs: eff 0.2656 zone 0.683 smooth 0.760..1.390
+[  85.4 s]   uniform 0.60 / 4 LEDs: eff 0.2640 zone 0.427 smooth 0.597..2.154
+[  85.4 s] B optimise
+[  87.2 s]   opt 12 cap 1.00 it  0  eff 0.2281  ratio range 0.735..1.251  rho 0.496..0.694
+[  89.1 s]   opt 12 cap 1.00 it  1  eff 0.2754  ratio range 0.736..1.211  rho 0.376..0.694
+[  91.2 s]   opt 12 cap 1.00 it  2  eff 0.2654  ratio range 0.832..1.106  rho 0.333..0.694
+[  92.9 s]   opt 12 cap 1.00 it  3  eff 0.2609  ratio range 0.864..1.105  rho 0.305..0.694
+[  94.6 s]   opt 12 cap 1.00 it  4  eff 0.2584  ratio range 0.851..1.076  rho 0.297..0.694
+[  96.4 s]   opt 12 cap 1.00 it  5  eff 0.2569  ratio range 0.871..1.071  rho 0.300..0.694
+[  98.1 s]   opt 12 cap 1.00 it  6  eff 0.2571  ratio range 0.875..1.081  rho 0.297..0.694
+[  99.4 s]   opt 12 cap 1.00 it  7  eff 0.2568  ratio range 0.889..1.068  rho 0.297..0.694
+[ 101.2 s]   opt 12 cap 1.00 it  8  eff 0.2571  ratio range 0.898..1.070  rho 0.293..0.694
+[ 102.9 s]   opt 12 cap 1.00 it  9  eff 0.2562  ratio range 0.881..1.087  rho 0.293..0.694
+[ 105.3 s]   opt 12 cap 1.00 it 10  eff 0.2568  ratio range 0.893..1.076  rho 0.300..0.694
+[ 107.8 s]   opt 12 cap 1.00 it 11  eff 0.2578  ratio range 0.890..1.079  rho 0.304..0.694
+[ 110.3 s]   opt 12 cap 1.00 it 12  eff 0.2588  ratio range 0.881..1.079  rho 0.306..0.694
+[ 112.9 s]   opt 12 cap 1.00 it 13  eff 0.2582  ratio range 0.874..1.092  rho 0.301..0.694
+[ 119.9 s]   12 cap 1.00: eff 0.2575 zone 0.994 smooth 0.911..1.069
+[ 123.0 s]   opt 12 cap 0.60 it  0  eff 0.2281  ratio range 0.735..1.251  rho 0.298..0.417
+[ 126.0 s]   opt 12 cap 0.60 it  1  eff 0.2402  ratio range 0.762..1.169  rho 0.245..0.417
+[ 128.9 s]   opt 12 cap 0.60 it  2  eff 0.2320  ratio range 0.840..1.130  rho 0.222..0.417
+[ 131.5 s]   opt 12 cap 0.60 it  3  eff 0.2284  ratio range 0.846..1.125  rho 0.207..0.417
+[ 134.0 s]   opt 12 cap 0.60 it  4  eff 0.2267  ratio range 0.888..1.127  rho 0.198..0.417
+[ 136.3 s]   opt 12 cap 0.60 it  5  eff 0.2266  ratio range 0.881..1.105  rho 0.194..0.417
+[ 138.9 s]   opt 12 cap 0.60 it  6  eff 0.2263  ratio range 0.902..1.095  rho 0.190..0.417
+[ 141.7 s]   opt 12 cap 0.60 it  7  eff 0.2258  ratio range 0.901..1.096  rho 0.185..0.417
+[ 144.6 s]   opt 12 cap 0.60 it  8  eff 0.2254  ratio range 0.887..1.118  rho 0.184..0.417
+[ 147.6 s]   opt 12 cap 0.60 it  9  eff 0.2249  ratio range 0.887..1.100  rho 0.181..0.417
+[ 150.2 s]   opt 12 cap 0.60 it 10  eff 0.2249  ratio range 0.912..1.085  rho 0.186..0.417
+[ 152.6 s]   opt 12 cap 0.60 it 11  eff 0.2255  ratio range 0.883..1.119  rho 0.191..0.417
+[ 154.9 s]   opt 12 cap 0.60 it 12  eff 0.2257  ratio range 0.880..1.105  rho 0.192..0.417
+[ 157.1 s]   opt 12 cap 0.60 it 13  eff 0.2255  ratio range 0.880..1.093  rho 0.195..0.417
+[ 162.7 s]   12 cap 0.60: eff 0.2263 zone 0.995 smooth 0.904..1.090
+[ 164.8 s]   opt 12 cap 0.35 it  0  eff 0.2108  ratio range 0.728..1.284  rho 0.169..0.243
+[ 167.0 s]   opt 12 cap 0.35 it  1  eff 0.1969  ratio range 0.820..1.209  rho 0.141..0.243
+[ 168.8 s]   opt 12 cap 0.35 it  2  eff 0.1910  ratio range 0.830..1.202  rho 0.124..0.243
+[ 171.0 s]   opt 12 cap 0.35 it  3  eff 0.1887  ratio range 0.848..1.192  rho 0.113..0.243
+[ 173.5 s]   opt 12 cap 0.35 it  4  eff 0.1857  ratio range 0.916..1.179  rho 0.107..0.243
+[ 176.1 s]   opt 12 cap 0.35 it  5  eff 0.1857  ratio range 0.870..1.173  rho 0.102..0.243
+[ 178.5 s]   opt 12 cap 0.35 it  6  eff 0.1848  ratio range 0.902..1.159  rho 0.098..0.243
+[ 180.8 s]   opt 12 cap 0.35 it  7  eff 0.1847  ratio range 0.884..1.158  rho 0.095..0.243
+[ 183.4 s]   opt 12 cap 0.35 it  8  eff 0.1834  ratio range 0.875..1.154  rho 0.093..0.243
+[ 185.8 s]   opt 12 cap 0.35 it  9  eff 0.1836  ratio range 0.894..1.143  rho 0.091..0.243
+[ 188.2 s]   opt 12 cap 0.35 it 10  eff 0.1843  ratio range 0.874..1.120  rho 0.094..0.243
+[ 190.6 s]   opt 12 cap 0.35 it 11  eff 0.1847  ratio range 0.880..1.123  rho 0.097..0.243
+[ 192.9 s]   opt 12 cap 0.35 it 12  eff 0.1853  ratio range 0.887..1.150  rho 0.099..0.243
+[ 195.3 s]   opt 12 cap 0.35 it 13  eff 0.1854  ratio range 0.891..1.153  rho 0.099..0.243
+[ 201.1 s]   12 cap 0.35: eff 0.1857 zone 0.991 smooth 0.902..1.129
+[ 201.1 s]   chosen cap for 12: 1.00
+[ 203.2 s]   opt 4 cap 1.00 it  0  eff 0.2201  ratio range 0.712..1.863  rho 0.347..0.694
+[ 205.1 s]   opt 4 cap 1.00 it  1  eff 0.2705  ratio range 0.629..1.623  rho 0.189..0.694
+[ 207.1 s]   opt 4 cap 1.00 it  2  eff 0.2530  ratio range 0.741..1.422  rho 0.146..0.694
+[ 209.1 s]   opt 4 cap 1.00 it  3  eff 0.2494  ratio range 0.802..1.382  rho 0.123..0.694
+[ 211.2 s]   opt 4 cap 1.00 it  4  eff 0.2482  ratio range 0.804..1.349  rho 0.108..0.694
+[ 213.3 s]   opt 4 cap 1.00 it  5  eff 0.2466  ratio range 0.822..1.344  rho 0.096..0.694
+[ 215.3 s]   opt 4 cap 1.00 it  6  eff 0.2455  ratio range 0.850..1.342  rho 0.090..0.694
+[ 217.2 s]   opt 4 cap 1.00 it  7  eff 0.2461  ratio range 0.870..1.308  rho 0.085..0.694
+[ 219.2 s]   opt 4 cap 1.00 it  8  eff 0.2453  ratio range 0.849..1.332  rho 0.083..0.694
+[ 221.1 s]   opt 4 cap 1.00 it  9  eff 0.2452  ratio range 0.854..1.347  rho 0.081..0.694
+[ 223.0 s]   opt 4 cap 1.00 it 10  eff 0.2453  ratio range 0.858..1.317  rho 0.085..0.694
+[ 224.8 s]   opt 4 cap 1.00 it 11  eff 0.2463  ratio range 0.857..1.340  rho 0.087..0.694
+[ 227.1 s]   opt 4 cap 1.00 it 12  eff 0.2466  ratio range 0.838..1.321  rho 0.089..0.694
+[ 229.2 s]   opt 4 cap 1.00 it 13  eff 0.2464  ratio range 0.871..1.326  rho 0.090..0.694
+[ 233.7 s]   4 cap 1.00: eff 0.2458 zone 0.982 smooth 0.837..1.336
+[ 235.7 s]   opt 4 cap 0.60 it  0  eff 0.2201  ratio range 0.712..1.863  rho 0.208..0.417
+[ 237.8 s]   opt 4 cap 0.60 it  1  eff 0.2304  ratio range 0.763..1.640  rho 0.132..0.417
+[ 239.9 s]   opt 4 cap 0.60 it  2  eff 0.2206  ratio range 0.786..1.524  rho 0.097..0.417
+[ 241.7 s]   opt 4 cap 0.60 it  3  eff 0.2165  ratio range 0.775..1.467  rho 0.079..0.417
+[ 243.7 s]   opt 4 cap 0.60 it  4  eff 0.2153  ratio range 0.832..1.452  rho 0.067..0.417
+[ 245.8 s]   opt 4 cap 0.60 it  5  eff 0.2142  ratio range 0.804..1.452  rho 0.057..0.417
+[ 247.7 s]   opt 4 cap 0.60 it  6  eff 0.2123  ratio range 0.846..1.444  rho 0.057..0.417
+[ 249.7 s]   opt 4 cap 0.60 it  7  eff 0.2121  ratio range 0.844..1.446  rho 0.057..0.417
+[ 251.5 s]   opt 4 cap 0.60 it  8  eff 0.2121  ratio range 0.850..1.477  rho 0.057..0.417
+[ 253.3 s]   opt 4 cap 0.60 it  9  eff 0.2117  ratio range 0.817..1.423  rho 0.057..0.417
+[ 255.1 s]   opt 4 cap 0.60 it 10  eff 0.2119  ratio range 0.836..1.410  rho 0.057..0.417
+[ 257.0 s]   opt 4 cap 0.60 it 11  eff 0.2124  ratio range 0.804..1.423  rho 0.057..0.417
+[ 258.7 s]   opt 4 cap 0.60 it 12  eff 0.2127  ratio range 0.812..1.402  rho 0.057..0.417
+[ 260.5 s]   opt 4 cap 0.60 it 13  eff 0.2126  ratio range 0.790..1.434  rho 0.057..0.417
+[ 265.1 s]   4 cap 0.60: eff 0.2133 zone 0.972 smooth 0.831..1.409
+[ 267.1 s]   opt 4 cap 0.35 it  0  eff 0.2019  ratio range 0.733..1.947  rho 0.120..0.243
+[ 269.3 s]   opt 4 cap 0.35 it  1  eff 0.1856  ratio range 0.764..1.809  rho 0.072..0.243
+[ 271.4 s]   opt 4 cap 0.35 it  2  eff 0.1764  ratio range 0.814..1.725  rho 0.057..0.243
+[ 273.4 s]   opt 4 cap 0.35 it  3  eff 0.1725  ratio range 0.806..1.687  rho 0.057..0.243
+[ 275.6 s]   opt 4 cap 0.35 it  4  eff 0.1704  ratio range 0.805..1.700  rho 0.057..0.243
+[ 277.7 s]   opt 4 cap 0.35 it  5  eff 0.1695  ratio range 0.842..1.716  rho 0.057..0.243
+[ 280.0 s]   opt 4 cap 0.35 it  6  eff 0.1689  ratio range 0.826..1.713  rho 0.057..0.243
+[ 282.1 s]   opt 4 cap 0.35 it  7  eff 0.1684  ratio range 0.825..1.711  rho 0.057..0.243
+[ 284.2 s]   opt 4 cap 0.35 it  8  eff 0.1683  ratio range 0.805..1.721  rho 0.057..0.243
+[ 286.1 s]   opt 4 cap 0.35 it  9  eff 0.1674  ratio range 0.784..1.713  rho 0.057..0.243
+[ 288.1 s]   opt 4 cap 0.35 it 10  eff 0.1665  ratio range 0.814..1.710  rho 0.057..0.243
+[ 290.0 s]   opt 4 cap 0.35 it 11  eff 0.1675  ratio range 0.832..1.737  rho 0.057..0.243
+[ 292.0 s]   opt 4 cap 0.35 it 12  eff 0.1690  ratio range 0.833..1.702  rho 0.057..0.243
+[ 293.8 s]   opt 4 cap 0.35 it 13  eff 0.1694  ratio range 0.784..1.715  rho 0.057..0.243
+[ 298.6 s]   4 cap 0.35: eff 0.1699 zone 0.947 smooth 0.831..1.644
+[ 298.6 s]   chosen cap for 4: 1.00
+[ 298.6 s] C compromise
+[ 302.1 s]   opt comp w12=0.50 it  0  eff 0.2281 0.2201  ratio range 0.745..1.454  rho 0.434..0.694
+[ 305.4 s]   opt comp w12=0.50 it  1  eff 0.2745 0.2723  ratio range 0.707..1.323  rho 0.303..0.694
+[ 308.9 s]   opt comp w12=0.50 it  2  eff 0.2639 0.2598  ratio range 0.808..1.191  rho 0.257..0.694
+[ 312.4 s]   opt comp w12=0.50 it  3  eff 0.2602 0.2554  ratio range 0.850..1.167  rho 0.233..0.694
+[ 316.0 s]   opt comp w12=0.50 it  4  eff 0.2578 0.2530  ratio range 0.845..1.160  rho 0.218..0.694
+[ 319.2 s]   opt comp w12=0.50 it  5  eff 0.2567 0.2522  ratio range 0.837..1.145  rho 0.209..0.694
+[ 322.4 s]   opt comp w12=0.50 it  6  eff 0.2561 0.2514  ratio range 0.863..1.150  rho 0.202..0.694
+[ 325.7 s]   opt comp w12=0.50 it  7  eff 0.2559 0.2511  ratio range 0.875..1.142  rho 0.199..0.694
+[ 329.0 s]   opt comp w12=0.50 it  8  eff 0.2561 0.2506  ratio range 0.863..1.158  rho 0.192..0.694
+[ 332.0 s]   opt comp w12=0.50 it  9  eff 0.2555 0.2507  ratio range 0.874..1.140  rho 0.192..0.694
+[ 335.1 s]   opt comp w12=0.50 it 10  eff 0.2561 0.2509  ratio range 0.862..1.144  rho 0.199..0.694
+[ 339.6 s]   opt comp w12=0.50 it 11  eff 0.2567 0.2517  ratio range 0.860..1.150  rho 0.202..0.694
+[ 344.5 s]   opt comp w12=0.50 it 12  eff 0.2567 0.2518  ratio range 0.859..1.139  rho 0.206..0.694
+[ 348.7 s]   opt comp w12=0.50 it 13  eff 0.2565 0.2515  ratio range 0.867..1.137  rho 0.208..0.694
+[ 358.8 s]   w12 0.50: worst spread 0.757 (12: 0.522, 4: 0.757)
+[ 364.3 s]   opt comp w12=0.35 it  0  eff 0.2281 0.2201  ratio range 0.748..1.563  rho 0.407..0.694
+[ 369.0 s]   opt comp w12=0.35 it  1  eff 0.2740 0.2721  ratio range 0.680..1.397  rho 0.263..0.694
+[ 373.6 s]   opt comp w12=0.35 it  2  eff 0.2619 0.2579  ratio range 0.780..1.242  rho 0.224..0.694
+[ 378.1 s]   opt comp w12=0.35 it  3  eff 0.2594 0.2547  ratio range 0.832..1.213  rho 0.199..0.694
+[ 382.5 s]   opt comp w12=0.35 it  4  eff 0.2571 0.2524  ratio range 0.838..1.193  rho 0.183..0.694
+[ 386.7 s]   opt comp w12=0.35 it  5  eff 0.2558 0.2510  ratio range 0.814..1.198  rho 0.171..0.694
+[ 390.7 s]   opt comp w12=0.35 it  6  eff 0.2550 0.2504  ratio range 0.843..1.199  rho 0.165..0.694
+[ 394.6 s]   opt comp w12=0.35 it  7  eff 0.2551 0.2506  ratio range 0.875..1.179  rho 0.160..0.694
+[ 398.4 s]   opt comp w12=0.35 it  8  eff 0.2548 0.2494  ratio range 0.857..1.212  rho 0.154..0.694
+[ 401.5 s]   opt comp w12=0.35 it  9  eff 0.2541 0.2492  ratio range 0.867..1.186  rho 0.153..0.694
+[ 404.4 s]   opt comp w12=0.35 it 10  eff 0.2551 0.2500  ratio range 0.872..1.176  rho 0.160..0.694
+[ 407.7 s]   opt comp w12=0.35 it 11  eff 0.2558 0.2507  ratio range 0.853..1.188  rho 0.162..0.694
+[ 410.7 s]   opt comp w12=0.35 it 12  eff 0.2553 0.2508  ratio range 0.863..1.179  rho 0.166..0.694
+[ 413.5 s]   opt comp w12=0.35 it 13  eff 0.2552 0.2506  ratio range 0.862..1.182  rho 0.167..0.694
+[ 421.3 s]   w12 0.35: worst spread 0.627 (12: 0.627, 4: 0.615)
+[ 424.5 s]   opt comp w12=0.65 it  0  eff 0.2281 0.2201  ratio range 0.742..1.352  rho 0.464..0.694
+[ 427.4 s]   opt comp w12=0.65 it  1  eff 0.2751 0.2726  ratio range 0.738..1.252  rho 0.345..0.694
+[ 430.1 s]   opt comp w12=0.65 it  2  eff 0.2650 0.2609  ratio range 0.819..1.145  rho 0.300..0.694
+[ 432.9 s]   opt comp w12=0.65 it  3  eff 0.2616 0.2569  ratio range 0.852..1.137  rho 0.275..0.694
+[ 435.7 s]   opt comp w12=0.65 it  4  eff 0.2594 0.2544  ratio range 0.871..1.121  rho 0.263..0.694
+[ 438.9 s]   opt comp w12=0.65 it  5  eff 0.2582 0.2534  ratio range 0.852..1.115  rho 0.255..0.694
+[ 442.0 s]   opt comp w12=0.65 it  6  eff 0.2575 0.2528  ratio range 0.868..1.110  rho 0.253..0.694
+[ 444.8 s]   opt comp w12=0.65 it  7  eff 0.2574 0.2527  ratio range 0.871..1.106  rho 0.249..0.694
+[ 447.4 s]   opt comp w12=0.65 it  8  eff 0.2576 0.2522  ratio range 0.855..1.107  rho 0.243..0.694
+[ 450.4 s]   opt comp w12=0.65 it  9  eff 0.2568 0.2522  ratio range 0.894..1.111  rho 0.241..0.694
+[ 453.4 s]   opt comp w12=0.65 it 10  eff 0.2575 0.2523  ratio range 0.875..1.127  rho 0.248..0.694
+[ 456.3 s]   opt comp w12=0.65 it 11  eff 0.2576 0.2530  ratio range 0.866..1.130  rho 0.251..0.694
+[ 458.9 s]   opt comp w12=0.65 it 12  eff 0.2579 0.2530  ratio range 0.861..1.112  rho 0.255..0.694
+[ 461.2 s]   opt comp w12=0.65 it 13  eff 0.2578 0.2528  ratio range 0.843..1.119  rho 0.256..0.694
+[ 466.9 s]   w12 0.65: worst spread 0.895 (12: 0.403, 4: 0.895)
+[ 466.9 s] C cross table
+[ 472.5 s]   pattern 12         / 12 LEDs: eff 0.2578 zone 0.992 smooth 0.898..1.065
+[ 478.4 s]   pattern 12         /  4 LEDs: eff 0.2524 zone 0.528 smooth 0.578..1.836
+[ 484.2 s]   pattern 4          / 12 LEDs: eff 0.2508 zone 0.626 smooth 0.624..1.484
+[ 490.2 s]   pattern 4          /  4 LEDs: eff 0.2460 zone 0.981 smooth 0.867..1.303
+[ 495.5 s]   pattern compromise / 12 LEDs: eff 0.2555 zone 0.713 smooth 0.723..1.353
+[ 501.0 s]   pattern compromise /  4 LEDs: eff 0.2507 zone 0.816 smooth 0.831..1.441
+[ 516.5 s] D sensitivity
+[ 519.0 s]   12 / nominal                    eff 0.2578 zone 0.992 smooth 0.894..1.069
+[ 521.5 s]   12 / dot_strength_0.6           eff 0.2193 zone 0.911 smooth 0.908..1.132
+[ 523.8 s]   12 / dot_strength_1.5           eff 0.2836 zone 0.849 smooth 0.837..1.139
+[ 525.6 s]   12 / r_wall_0.75                eff 0.2014 zone 0.976 smooth 0.865..1.072
+[ 528.0 s]   12 / r_wall_0.90                eff 0.2952 zone 0.985 smooth 0.913..1.074
+[ 529.3 s]   12 / no_reflector_floor_0.25    eff 0.1046 zone 0.919 smooth 0.866..1.106
+[ 531.6 s]   12 / plate_3.0mm_slope_0.85     eff 0.2708 zone 0.888 smooth 0.805..1.098
+[ 533.7 s]   12 / flat_cove_ceiling          eff 0.2410 zone 0.958 smooth 0.876..1.114
+[ 535.9 s]   12 / slot_closed_white          eff 0.2590 zone 0.943 smooth 0.817..1.060
+[ 538.1 s]   4 / nominal                    eff 0.2459 zone 0.978 smooth 0.851..1.296
+[ 540.7 s]   4 / dot_strength_0.6           eff 0.2024 zone 0.853 smooth 0.841..1.424
+[ 543.0 s]   4 / dot_strength_1.5           eff 0.2778 zone 0.738 smooth 0.722..1.327
+[ 544.9 s]   4 / r_wall_0.75                eff 0.1925 zone 0.929 smooth 0.857..1.358
+[ 547.5 s]   4 / r_wall_0.90                eff 0.2822 zone 0.980 smooth 0.863..1.290
+[ 548.7 s]   4 / no_reflector_floor_0.25    eff 0.0943 zone 0.916 smooth 0.753..1.139
+[ 551.2 s]   4 / plate_3.0mm_slope_0.85     eff 0.2565 zone 0.840 smooth 0.731..1.134
+[ 553.5 s]   4 / flat_cove_ceiling          eff 0.2301 zone 0.887 smooth 0.857..1.445
+[ 556.2 s]   4 / slot_closed_white          eff 0.2467 zone 0.903 smooth 0.592..1.061
+[ 556.2 s] done

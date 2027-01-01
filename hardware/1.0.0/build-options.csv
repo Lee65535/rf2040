@@ -1,0 +1,18 @@
+Ref,Qty,Value / MPN,Footprint,LCSC,A NPN,B Passive,C Op amp (pilot),Role
+Q3,1,MMBT3904(RANGE:100-300),SOT-23-3_L2.9-W1.3-P1.90-LS2.4-BR,C20526,fit,DNP,DNP,NPN amplifier
+C38,1,2.2nF,C0603,C1604,fit,DNP,DNP,NPN input coupling
+R29,1,22kΩ,R0603,C31850,fit,DNP,DNP,Collector feedback bias
+R30,1,100Ω,R0603,C22775,fit,DNP,DNP,Emitter degeneration
+R31,1,1kΩ,R0603,C21190,fit,DNP,DNP,Collector load
+R32,1,0Ω,R0603,C21189,fit,DNP,DNP,NPN output link
+R28,1,220Ω,R0603,C22962,DNP,fit,DNP,Passive bypass series resistor
+U7,1,TLV9061IDBVR,SOT-23-5_L3.0-W1.7-P0.95-LS2.8-BL,C398358,DNP,DNP,fit,Inverting amplifier
+C39,1,100nF,C0603,C14663,DNP,DNP,fit,U7 bypass
+C40,1,2.2nF,C0603,C1604,DNP,DNP,fit,U7 input coupling
+R33,1,10kΩ,R0603,C25804,DNP,DNP,fit,Reference divider high
+R34,1,4.7kΩ,R0603,C23162,DNP,DNP,fit,Reference divider low
+R35,1,1kΩ,R0603,C21190,DNP,DNP,fit,U7 input
+R36,1,10kΩ,R0603,C25804,DNP,DNP,fit,U7 feedback
+R37,1,220Ω,R0603,C22962,DNP,DNP,fit,U7 output isolation and selection
+C41,1,100pF,C0603,C14858,fit,DNP,fit,Output shunt for active fits
+C42,1,100nF,C0603,C14663,DNP,DNP,fit,U7 reference bypass

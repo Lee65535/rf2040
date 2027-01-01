@@ -1,0 +1,106 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_rx_period — reader-RX period meter (BEH-CAP-1, FR-CAP-1, D10).
+;
+; Clean-room (rule R2): written fresh from behaviors.md BEH-CAP-1 and
+; docs/m1-design.md §3.2. The reference program's shape is specification
+; input only; this program is an independent design (different structure,
+; instruction count and counting scheme).
+;
+; Function: measures the time between successive RISING edges of the
+; reader-RX comparator (JMP pin = rf_board.reader_rx, an init-time parameter
+; of rf_rx_period_program_init()) and pushes one 32-bit
+; word per edge to the (joined, 8-deep) RX FIFO, which DMA drains.
+;   period_cycles[k] = RF_RX_PERIOD_COUNT_CYCLES * word[k]
+;                    + RF_RX_PERIOD_COUNT_OFFSET          (SM clock = clk_sys, ÷1)
+; Counts are clk_sys cycles: RF_SYS_PER_FC (25 or 10, src/engine/rf_ratio.h)
+; per 1/fc, so the decoder must use cycles_per_fc = RF_SYS_PER_FC. The
+; program itself is ratio-independent (÷1 = the finest resolution).
+; Word 0 = entry instruction (≈ SM enable) -> first rising edge, with the
+; SAME formula, so edge k lies sum(period_cycles[0..k]) cycles after enable.
+;
+; Counting: X counts DOWN from 0xffffffff; one decrement per loop iteration,
+; every loop iteration is exactly 2 cycles. The pushed word is ~X, i.e. the
+; number of decrements since the last reset.
+;
+; ---- cycle accounting (t = cycle in which `lo` sees the pin high = edge k) ----
+;   t+0   lo:     jmp pin rise        pin high -> edge detected
+;   t+1   rise:   mov isr, ~x         word = decrements since last reset
+;   t+2           push noblock        FIFO full -> word dropped (DMA keeps up:
+;                                     >= 6 cycles/word vs. 8-deep FIFO)
+;   t+3   rearm:  mov x, ~null        reset (X = 0xffffffff)
+;   t+4   hi_dec: jmp x-- hi          1 decrement (fixed)
+;   t+5   hi:     jmp pin hi_dec      high phase: [hi, hi_dec] = 2 cycles, 1 dec  (M times)
+;                 (falls through when low -> lo; 1 cycle, no dec, once/period)
+;         lo:     jmp pin rise        low phase:  [lo, jmp x--] = 2 cycles, 1 dec (L times)
+;                 jmp x-- lo
+;   edge k+1 detected at  t + 6 + 2M + 2L ;  decrements N = 1 + M + L
+;   => period = 2N + 4     (COUNT_CYCLES = 2, COUNT_OFFSET = 4)
+;
+; First word: `entry: jmp rearm [2]` executes at e, delays e+1..e+2, rearm at
+; e+3 — the same position as t+3 above — so word 0 obeys the same formula
+; measured from e (the cycle the entry instruction executes; enable latency
+; and the 2-flop input synchroniser are a constant, see capture.c).
+;
+; Assumptions / limits:
+;  - edge-detection quantisation: the pin is sampled every 2 cycles in both
+;    phases -> each detected edge lags the (synchronised) pin by 0..1 cycle;
+;    a period word is therefore exact to +-1 cycle (2.95 ns = 0.04/fc at
+;    339 MHz, 7.37 ns = 0.1/fc at 135.6 MHz).
+;  - a low pulse that starts AND ends within the 5-cycle detect/push/rearm
+;    window (t+1..t+5) after an edge is not seen (merged into the period);
+;    irrelevant for the 847.5 kHz subcarrier (16 * RF_SYS_PER_FC cycles:
+;    400 at 339 MHz, 160 at 135.6 MHz).
+;  - X wraps after 2^32 decrements (2^33 clk_sys: 25.3 s at 339 MHz, 63.3 s
+;    at 135.6 MHz): `jmp x--` at X == 0
+;    falls through to the same place it jumps to (wrap -> lo, or into hi),
+;    so the count is simply modulo 2^32; capture windows are < 1 ms.
+;  - pin pulled down: an open/idle comparator reads low (no edges).
+
+.program rf_rx_period
+rise:
+    mov isr, ~x             ; t+1 word = number of decrements
+    push noblock            ; t+2
+rearm:
+    mov x, ~null            ; t+3 reset counter
+hi_dec:
+    jmp x-- hi              ; t+4 (and high-phase decrement); X==0 -> falls into hi too
+hi:
+    jmp pin hi_dec          ; high: keep counting; low: fall through into lo
+.wrap_target
+lo:
+    jmp pin rise            ; rising edge detected
+    jmp x-- lo              ; low-phase decrement; X==0 falls through -> .wrap -> lo
+.wrap
+public entry:
+    jmp rearm [2]           ; e, e+1, e+2 -> rearm at e+3 (uniform word 0)
+
+% c-sdk {
+/* Decoder parameters (docs/m1-design.md §3.2/§3.3, derived above). */
+#define RF_RX_PERIOD_COUNT_CYCLES 2u   /* sysclk cycles per count */
+#define RF_RX_PERIOD_COUNT_OFFSET 4u   /* fixed cycles per period word */
+
+/* BEH-CAP-1: configure (not start) the period meter on `sm`.
+ * pin = reader RX (input, pull-down, JMP pin), integer clock divider
+ * `clkdiv` (pass RF_RX_PERIOD_CLKDIV = 1, rf_ratio.h: the counts above are
+ * clk_sys cycles only at ÷1), RX FIFO joined (8 deep), manual push
+ * (autopush off). Leaves the SM disabled with PC = entry. Returns false if
+ * the SDK refuses the configuration. */
+static inline bool rf_rx_period_program_init(PIO pio, uint sm, uint offset, uint pin,
+                                             uint32_t clkdiv)
+{
+    pio_sm_config c = rf_rx_period_program_get_default_config(offset);
+    sm_config_set_jmp_pin(&c, pin);
+    sm_config_set_in_pins(&c, pin);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+    sm_config_set_in_shift(&c, false, false, 32);   /* autopush off */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+
+    pio_gpio_init(pio, pin);   /* funcsel PIO, input enabled */
+    gpio_pull_down(pin);
+    if (pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, false) != PICO_OK) {
+        return false;
+    }
+    return pio_sm_init(pio, sm, offset + rf_rx_period_offset_entry, &c) == PICO_OK;
+}
+%}

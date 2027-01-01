@@ -1,0 +1,145 @@
+RF2040 1.0.0 reader fit comparison / ngspice 44.2
+* Run ngspice -b reader.cir. See simulation.md.
+* fit=0 bypass, 1 MMBT3904, 2 TLV9061. Set only one.
+* With link=0, impose pk V peak and fractional tank amplitude change depth.
+* With link>0, link is coil coupling k. pk is ignored, sign of depth
+* ONLY selects the GP3 setting. No externally imposed amplitude change.
+.param fit=2 pk=12 depth=0.02 fm=847500 link=0
+* Sensitivity inputs. ctr scales the small RF filter and baseline capacitors.
+.param beta=160 gb=10meg ctr=1 cc=2.2n basepf=330
+.param rdpol={fit==0 ? (depth<0) : (depth>0)}
+V3 vcc 0 3.3
+R12 vcc rail 10
+C12 rail 0 10u
+C13 rail 0 100n
+C6 rail 0 100n
+Iu2 rail 0 92u
+
+* Last full pause ends at 150 us. Two bursts start 86 us later.
+Vgate gate 0 PULSE(1 0 91u 2n 2n 2.356u 9.44u 7)
+Vreply reply 0 PULSE(0 1 236u 2n 2n {4/fm-4n} {8/fm} 2)
+Vload load 0 PULSE(0 1 236u 2n 2n {0.5/fm-4n} {1/fm})
+Bmod modulation 0 V={v(reply)*v(load)}
+Bcarrier carrier 0 V={sin(2*pi*13.56meg*time)*v(gate)}
+.if (link==0)
+Btank tank 0 V={pk*v(carrier)*(1+depth*v(modulation))}
+.else
+* Exploratory reader and resonant load. Differential square-wave fundamental.
+BdrvA da 0 V={1.65+2.1*v(carrier)}
+BdrvB db 0 V={1.65-2.1*v(carrier)}
+Ra da la 25.5
+Rb db cb 25.5
+C1 cb tank 47p
+C33 cb tank 10p
+Cstray tank 0 3.5p
+Cself la tank 2p
+Rw la lp 0.7
+Lprimary lp tank 1.785u
+Lsecondary ls 0 1.5u
+Klink Lprimary Lsecondary {link}
+Rtag ls tag 2
+Ctag tag 0 91.8p
+Rload tag 0 R={3000/(1+2*v(modulation))}
+.endif
+
+* Include the separate tag detector's D4 rail injection. Q1 is off.
+.model si D(Is=3n N=1.75 Rs=1 Cjo=1.5p Tt=4n)
+C17 tank envin 10p
+C18 envin 0 10p
+D2A 0 envin si
+D2B envin tag_env si
+D4 envin rail si
+C7 tag_env 0 100p
+R6 tag_env 0 10k
+R7 tag_env tag_in 1k
+Ctag_in tag_in 0 4p
+R11 tag_env rssi 100k
+C11 rssi 0 10n
+
+* Reader detector. Generic diode models throughout.
+C4 tank tap 10p
+C5 tap 0 100p
+R4 tap 0 100k
+.model sch D(Is=50n N=1.08 Rs=5 Cjo=10p M=0.4 Vj=0.4)
+D1A 0 tap sch
+D1B tap env sch
+R26 env 0 4.7k
+C34 env 0 {100p*ctr}
+R5 env mid 1k
+C35 mid 0 {100p*ctr}
+R23 mid filt 1k
+C36 filt 0 {100p*ctr}
+D6A 0 filt sch
+D6B filt rail sch
+
+* Fit one path. Model 0 ohm links as 1 milliohm.
+.if (fit==0)
+R28 filt fast 220
+.elseif (fit==1)
+C38 filt b {cc}
+R29 c b 22k
+R30 e 0 100
+R31 rail c 1k
+R32 c fast 1m
+Q3 c b e npn3904
+.model npn3904 NPN(Is=6.7f Bf={beta} Vaf=74 Ikf=0.28 Rb=10 Rc=1
++ Cje=4.5p Cjc=3.6p Tf=0.35n Tr=240n)
+.else
+C39 rail 0 100n
+R33 rail ref 10k
+R34 ref 0 4.7k
+C42 ref 0 100n
+C40 filt ac {cc}
+R35 ac sum 1k
+R36 sum out 10k
+R37 out fast 220
+* U7 engineering approximation. One dominant pole, slew and swing limited.
+* 100 dB DC gain, 10 MHz typical GBW, 6.5 V/us, estimated output resistance.
+Iu7 rail 0 538u
+Cdiff sum ref 2p
+Ccmp ref 0 4p
+Ccmn sum 0 4p
+Bamp 0 comp I={6.5m*tanh(6.2831853*gb*1n/6.5m*(v(ref)-v(sum)))}
+Ramp comp 0 {1e5/(6.2831853*gb*1n)}
+Camp comp 0 1n
+Bstop comp 0 I={(max(0,v(comp)-v(rail)+.05)+min(0,v(comp)-.05))/.5}
+Ebuf buf 0 comp 0 1
+Rout buf out 30
+Bsource rail 0 I={max(0,(v(buf)-v(out))/30)}
+.endif
+.if (fit!=0)
+C41 fast 0 {100p*ctr}
+.endif
+
+* U2A inputs: fast = RD_FAST, slow = RD_BASE. rdpol 0 GP3 high, 1 low.
+R24 fast slow 4.7k
+C37 slow 0 {basepf*1p*ctr}
+R25 pol slow 470k
+R27 rail pol 470k
+Vgpio drive 0 {rdpol ? 0 : 3.3}
+Rdriver pol drive 25
+Cpad pol 0 5p
+Cin_plus fast 0 4p
+Cin_minus slow 0 4p
+Bdiff delta 0 V={(1-2*rdpol)*(V(fast)-V(slow))}
+* Use the final 2 us pre-reply and the first burst for standalone summaries.
+.tran 2n {238u+16/fm} 80u 2n
+.meas tran idle avg v(fast) from=234u to=236u
+.meas tran quiet max v(delta) from=234u to=236u
+.meas tran residual max v(delta) from=215u to=235u
+.meas tran early max v(delta) from=170u to=180u
+.meas tran mx1 max v(delta) from=236u to={236u+1/fm}
+.meas tran mx2 max v(delta) from={236u+1/fm} to={236u+2/fm}
+.meas tran mx3 max v(delta) from={236u+2/fm} to={236u+3/fm}
+.meas tran mx4 max v(delta) from={236u+3/fm} to={236u+4/fm}
+.meas tran gap max v(delta) from={236u+5/fm} to={236u+8/fm}
+.meas tran rail_lo min v(rail) from=80u
+.meas tran rail_hi max v(rail) from=80u
+.meas tran tank_pp pp v(tank) from=234u to=236u
+.meas tran filt_lo min v(filt) from=80u
+.meas tran filt_hi max v(filt) from=80u
+.meas tran fast_lo min v(fast) from=80u
+.meas tran fast_hi max v(fast) from=80u
+.meas tran slow_lo min v(slow) from=80u
+.meas tran slow_hi max v(slow) from=80u
+.end

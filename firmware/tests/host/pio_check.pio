@@ -1,0 +1,198 @@
+// SPDX-License-Identifier: MIT
+// Instruction table for the pioasm_lite <-> Pico SDK encoder cross-check.
+// Every program here has a twin in pio_encode_check.c, in the same order.
+// Keep both files in lock step.
+
+// global (pre-.program) defines, visible to every program below
+.define DLY 3
+.define PUBLIC FLAG (DLY + 2) * 2
+
+// ---------------------------------------------------------------- jmp/wait/in/out
+.program chk_flow
+    jmp 0
+    jmp !x, 1
+    jmp x--, 2
+    jmp !y, 3
+    jmp y--, 4
+    jmp x != y, 5
+    jmp pin, 6
+    jmp !osre, 7
+    wait 0 gpio 0
+    wait 1 gpio 31
+    wait 0 pin 0
+    wait 1 pin 5
+    wait 0 irq 0
+    wait 1 irq 7
+    wait 1 irq 3 rel
+    wait 0 irq 2 rel
+    in pins, 1
+    in x, 32
+    in y, 8
+    in null, 16
+    in status, 7
+    in isr, 4
+    in osr, 31
+    out pins, 1
+    out x, 2
+    out y, 3
+    out null, 32
+    out pindirs, 4
+    out pc, 5
+    out isr, 6
+    out exec, 16
+    jmp 31
+
+// ---------------------------------------------------------------- push/pull/mov/irq/set/nop
+.program chk_misc
+    push
+    push iffull
+    push noblock
+    push iffull noblock
+    push block
+    pull
+    pull ifempty
+    pull noblock
+    pull ifempty noblock
+    pull block
+    mov pins, x
+    mov x, x
+    mov y, x
+    mov exec, x
+    mov pc, x
+    mov isr, x
+    mov osr, x
+    irq 0
+    irq set 1
+    irq nowait 2
+    irq wait 3
+    irq clear 4
+    irq 5 rel
+    irq wait 6 rel
+    irq clear 7 rel
+    irq nowait 0 rel
+    set pins, 0
+    set x, 31
+    set y, 5
+    set pindirs, 7
+    nop
+
+// ---------------------------------------------------------------- mov operators and operands
+.program chk_mov
+    mov x, pins
+    mov x, x
+    mov x, y
+    mov x, null
+    mov x, status
+    mov x, isr
+    mov x, osr
+    mov y, !pins
+    mov y, !x
+    mov y, !y
+    mov y, !null
+    mov y, !status
+    mov y, !isr
+    mov y, !osr
+    mov y, ~x
+    mov pins, ::pins
+    mov pins, ::x
+    mov pins, ::y
+    mov pins, ::null
+    mov pins, ::status
+    mov pins, ::isr
+    mov pins, ::osr
+    mov isr, ::osr
+    mov exec, ~y
+    mov osr, ~status
+    mov pc, !null
+    mov x, ~x
+    mov y, ::y
+
+// ---------------------------------------------------------------- side_set 2, mandatory
+.program chk_side2
+.side_set 2
+    jmp 0           side 0
+    nop             side 1 [7]
+    set pins, 1     side 2 [3]
+    out x, 1        side 3 [1]
+    wait 1 pin 0    side 1 [5]
+    irq 0           side 3 [2]
+    mov x, ~y       side 2 [6]
+    push            side 1 [4]
+    pull noblock    side 0 [7]
+    in pins, 2      side 3
+    jmp !x, 3       [3] side 2
+    jmp x--, 1      [2] side 1
+    wait 0 irq 2 rel side 0 [1]
+    irq wait 1 rel  side 2
+    irq clear 3     side 3 [5]
+    mov y, ::x      side 1 [7]
+    out exec, 5     side 2 [0]
+    set pindirs, 3  side 3 [2]
+
+// ---------------------------------------------------------------- side_set 3 opt
+.program chk_side3opt
+.side_set 3 opt
+    nop side 7 [1]
+    nop [1]
+    nop side 0
+    nop side 0 [1]
+    nop
+    set x, 1 [1] side 5
+    set y, 2 side 1 [1]
+    jmp 1 side 4
+    jmp !y, 0 [1]
+    out pins, 8 side 6 [0]
+    in x, 1 [1]
+    mov x, !x side 2 [1]
+    wait 1 gpio 7 side 3 [1]
+    pull side 7
+    push iffull [1]
+    irq wait 2 side 1
+
+// ---------------------------------------------------------------- side_set 5 (no delay room)
+.program chk_side5
+.side_set 5
+    nop side 31
+    set pins, 5 side 17
+    jmp 0 side 0
+    out null, 1 side 8
+    mov y, ::isr side 21
+
+// ---------------------------------------------------------------- side_set 4 opt (no delay room)
+.program chk_side4opt
+.side_set 4 opt
+    nop side 15
+    nop
+    nop side 0
+    set x, 9 side 10
+    jmp 0
+
+// ---------------------------------------------------------------- side_set 1, large delay
+.program chk_side1
+.side_set 1
+    nop side 1 [15]
+    nop side 0 [15]
+    jmp 0 side 1 [9]
+    set pins, 1 side 0
+
+// ---------------------------------------------------------------- side_set 1 opt pindirs, defines, labels, expressions
+.program chk_expr
+.side_set 1 opt pindirs
+.define LOCAL 1 << 2
+.wrap_target
+top:
+    set x, LOCAL                    // 4
+    set y, (LOCAL | 3)              // 7
+    set pins, DLY [DLY]             // delay 3 (1 side bit + opt bit leaves 3 delay bits)
+    jmp x--, top side 1
+    set x, (FLAG - 10)              // 0
+    nop [DLY + 1] side (LOCAL - 3)  // side 1
+    mov x, ::x
+mid:
+    jmp !x, mid
+    jmp end
+    jmp mid [7]
+end:
+.wrap
+    set x, 0x1f
+    set y, 0b101

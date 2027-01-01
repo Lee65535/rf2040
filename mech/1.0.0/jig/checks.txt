@@ -1,0 +1,25 @@
+Recheck with jlc/position.csv and the existing base.step and clamp.step
+PASS  base clears all 66 1.0.0 SMT components (min gap 1.600 mm)
+PASS  clamp clears all 66 1.0.0 SMT components (min gap 0.721 mm)
+
+Original jig export (67 components including optional J2)
+PASS  base single valid CAD solid
+PASS  base watertight STL on print bed (z_min=-0.0000, vol=25.91 cm³)
+PASS  base support-free overhang check (>48 deg area = 0.000 mm²)
+PASS  clamp single valid CAD solid
+PASS  clamp watertight STL on print bed (z_min=0.0000, vol=3.78 cm³)
+PASS  clamp support-free overhang check (>48 deg area = 0.000 mm²)
+PASS  3MF single-plate strict readback (1.0.0-Jig-Base, 1.0.0-Jig-Clamp)
+PASS  base clears 1.0.0 PCB (0.000 mm³ overlap)
+PASS  clamp clears 1.0.0 PCB (0.000 mm³ overlap)
+PASS  base clears all 67 1.0.0 components (min gap 1.600 mm)
+PASS  clamp clears all 67 1.0.0 components (min gap 0.721 mm)
+PASS  base clears all 83 RP2040-Zero solids (min gap 0.611 mm at solid[0])
+PASS  clamp rigid frame & 4 corner L-stops clear all 83 Zero solids (min gap 0.160 mm)
+PASS  USB-C spring foot engages shell roof (0.16 mm preload, vol=1.37 mm³) and clears all other Zero parts (min 1.07 mm)
+PASS  South spring foot engages Zero bare PCB (0.18 mm preload, vol=1.37 mm³) and clears BOOT/RESET/RGB/IC (min 0.91 mm)
+PASS  clamp clears all 23 U6 copper solder pads (min gap 0.529 mm)
+PASS  base vs clamp zero unwanted interference (non-barb overlap 0.00000 mm³)
+PASS  1.0.0 PCB vertical drop-in into base (0..5 mm sweep, 21 steps)
+PASS  RP2040-Zero vertical drop-in into base (0..5 mm sweep)
+PASS  assembly.step exported

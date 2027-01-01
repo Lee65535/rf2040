@@ -1,0 +1,108 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_tx_felica — tag TX for FeliCa 212 kbps: Manchester half-bit stream ->
+; direct load modulation (no subcarrier) on the MOD pin (rf_board.modulate,
+; an init-time parameter); docs/m2c-felica-design.md §7.2, PIO1 SM2.
+;
+; Written fresh for rf2040 (D10) from JIS X 6319-4 / ISO/IEC 18092 (PICC ->
+; PCD at 212 kbit/s: Manchester, bit = 64/fc, half = 32/fc, load modulation
+; without subcarrier).
+;
+; Clock: clk_sys / RF_TX_FELICA_CLKDIV (= RF_SYS_PER_FC, src/engine/rf_ratio.h:
+; ÷25 at 25 fc, ÷10 at 10 fc), so 1 SM cycle = 1/fc at every ratio.
+; Input: 32-bit words in the TX FIFO (joined, 8 deep), OUT shift right,
+; autopull at 32: half-bit symbols LSB first (bit 0 of the first word = the
+; first half in time, 1 = load on), as produced by felica_picc_halves().
+; Output: OUT pins (base = MOD pin, count 1): the pin value IS the symbol for
+; the whole half. SET pins are configured to the same pin, so the re-arm
+; sequence's `set pins, 0` (tag.c) forces load off.
+; HIZ variant (RF_MODULATE_HIZ_OFF = 1): rf_tx_felica_add(pio, true) loads a
+; copy with OUT PINS patched to OUT PINDIRS (pin value held at 0): identical
+; timing, load on = driven low, load off = input.
+;
+; ---- cycle accounting ----
+;   SM cycle 32k:  out pins, 1 [31]   half k -> pin (autopull refills the OSR
+;                                    in the same cycle while the FIFO has
+;                                    data: no stall at word boundaries)
+;   32k+1..32k+31  delay              the pin holds half k
+; Half k occupies SM cycles [32k, 32k + 32) exactly, across word boundaries.
+; Start: enabled at PC = program start with an empty OSR (tag.c re-arm), the
+; first OUT autopulls word 0 and drives half 0 in SM cycle 0:
+; RF_TX_FELICA_LEAD_CYCLES = 0 (tests/host/test_pio_sim.py). Not modelled
+; (constant, < 1/fc): enable-write -> first SM tick (CLKDIV_RESTART) and the
+; OUT -> pad latency.
+; Stall: when the FIFO is empty at an OUT that needs a refill, the SM stalls
+; at the OUT (FDEBUG TXSTALL) and the pin HOLDS ITS LAST LEVEL (unlike
+; rf_tx_manchester, whose OUT runs with load off): frames therefore end with
+; FELICA_PICC_TAIL_HALVES load-off halves, and a mid-frame underrun can
+; stretch a load-on half (tag.c reports RF_TIMEOUT for it). Unused tail bits
+; of the last word are emitted as further halves until the SM is disabled
+; (tag.c masks them to 0 = load off).
+; 1 instruction.
+
+.program rf_tx_felica
+.wrap_target
+    out pins, 1 [31]        ; one half = 32 SM cycles = 32/fc
+.wrap
+
+% c-sdk {
+/* Timing (derived above, verified cycle-exactly by tests/host/test_pio_sim.py),
+ * in SM cycles = 1/fc. The clock divider is passed to
+ * rf_tx_felica_program_init() (RF_TX_FELICA_CLKDIV, rf_ratio.h). */
+#define RF_TX_FELICA_HALF_CYCLES  32u  /* SM cycles per half-bit symbol */
+#define RF_TX_FELICA_LEAD_CYCLES   0u  /* SM enable -> cycle 0 of the first half */
+
+/* Load the program into `pio`: as is, or (oe_mode, RF_MODULATE_HIZ_OFF = 1) a
+ * RAM copy with OUT PINS patched to OUT PINDIRS. Returns the offset, or -1
+ * if it does not fit (pio_can_add_program) or the SDK refuses it. */
+static inline int rf_tx_felica_add(PIO pio, bool oe_mode)
+{
+    uint16_t insn[sizeof(rf_tx_felica_program_instructions) /
+                  sizeof(rf_tx_felica_program_instructions[0])];
+    pio_program_t prog = rf_tx_felica_program;
+    if (oe_mode) {
+        for (uint i = 0; i < prog.length; i++) {
+            uint16_t w = rf_tx_felica_program_instructions[i];
+            /* OUT (major 0b011) with destination PINS (bits 7:5 = 000) ->
+             * destination PINDIRS (100); count and delay unchanged. */
+            if ((w & 0xe0e0u) == 0x6000u) {
+                w = (uint16_t)(w | 0x0080u);
+            }
+            insn[i] = w;
+        }
+        prog.instructions = insn;   /* pio_add_program copies it */
+    }
+    if (!pio_can_add_program(pio, &prog)) {
+        return -1;
+    }
+    int off = pio_add_program(pio, &prog);
+    return off < 0 ? -1 : off;
+}
+
+/* Configure (not start) the FeliCa TX SM: OUT base = pin, count 1; SET base =
+ * pin, count 1 (re-arm `set pins|pindirs, 0`); OUT shift right, autopull at
+ * 32; TX FIFO joined (8 deep); integer clock divider `clkdiv` (pass
+ * RF_TX_FELICA_CLKDIV = clk_sys / fc). Pin value 0 and pindir = oe_mode ?
+ * input : output, i.e. load off in both modes. Leaves the SM disabled at
+ * PC = offset; does not change the GPIO function. Returns false if the SDK
+ * refuses. Frame: preload (word 0 in the FIFO before enable, OSR empty),
+ * enable; half k starts RF_TX_FELICA_LEAD_CYCLES + 32 k SM cycles after
+ * enable. Next frame: disable + re-arm (tag.c) or call this again. */
+static inline bool rf_tx_felica_program_init(PIO pio, uint sm, uint offset, uint pin,
+                                             bool oe_mode, uint32_t clkdiv)
+{
+    pio_sm_config c = rf_tx_felica_program_get_default_config(offset);
+    sm_config_set_out_pins(&c, pin, 1);
+    sm_config_set_set_pins(&c, pin, 1);
+    sm_config_set_out_shift(&c, true, true, 32);    /* right, autopull, 32 */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_TX);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+
+    pio_sm_set_enabled(pio, sm, false);
+    pio_sm_set_pins_with_mask(pio, sm, 0u, 1u << pin);           /* value 0 */
+    if (pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, !oe_mode) != PICO_OK) {
+        return false;
+    }
+    return pio_sm_init(pio, sm, offset, &c) == PICO_OK;
+}
+%}

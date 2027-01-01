@@ -1,0 +1,37 @@
+RF2040
+Copyright (c) 2026 RF2040 contributors
+Source: RF2040 1.0.0, hardware/ and mech/ in the project repository
+
+These terms apply to original RF2040 work. A licence notice in an
+individual file takes precedence for that file.
+
+Software — MIT
+  Firmware, host software, tests, build scripts and utilities are
+  licensed under the MIT License. See LICENSES/MIT.txt.
+
+Hardware — CERN-OHL-W-2.0
+  Circuit and mechanical designs are licensed under the CERN Open
+  Hardware Licence Version 2 — Weakly Reciprocal. This includes
+  schematics, PCB layouts, manufacturing files, enclosure and jig
+  designs, parametric design sources and exported models.
+  See LICENSES/CERN-OHL-W-2.0.txt.
+
+  The designs are distributed WITHOUT ANY EXPRESS OR IMPLIED
+  WARRANTY, INCLUDING OF MERCHANTABILITY, SATISFACTORY QUALITY
+  AND FITNESS FOR A PARTICULAR PURPOSE. See section 6 of the licence.
+
+Documentation — CC-BY-4.0
+  Original documentation, photographs and illustrations are licensed
+  under Creative Commons Attribution 4.0 International. Credit the
+  RF2040 contributors, link to the source and licence, and indicate
+  any changes. Schematic drawings and fabrication drawings follow
+  the hardware licence above.
+  See LICENSES/CC-BY-4.0.txt and https://creativecommons.org/licenses/by/4.0/.
+
+Third-party material
+  Third-party code, library symbols, footprints, models and other
+  materials retain their own terms. Preserve their notices. Examples
+  include the Raspberry Pi BSD-3-Clause notice in
+  firmware/pico_sdk_import.cmake and the Microsoft MIT notice in
+  firmware/tools/LICENSE-uf2.txt. The project licences do not grant
+  rights to third-party trademarks.

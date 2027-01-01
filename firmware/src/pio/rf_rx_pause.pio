@@ -1,0 +1,142 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_rx_pause — tag-RX qualified-pause interval meter (BEH-CAP-2, FR-CAP-2, D10).
+; M2 consumer (tag emulation); shipped and initialised (not started) in M1.
+;
+; Clean-room (rule R2): written fresh from behaviors.md BEH-CAP-2 and
+; docs/m1-design.md §3.2. The reference program's shape is specification
+; input only; this program is an independent design.
+;
+; Function: the tag-RX comparator (JMP pin = rf_board.tag_rx, an init-time
+; parameter of rf_rx_pause_program_init(); pull-up) idles
+; high and goes low during each reader pause. The SM runs at clk_sys /
+; RF_RX_PAUSE_CLKDIV (src/engine/rf_ratio.h: ÷5 at clk_sys = 25 fc, ÷2 at
+; 10 fc), i.e. 67.8 MHz = 5 ticks per 1/fc, 1 tick = 14.75 ns, at every
+; supported clock ratio; every count, delay and bound below is in ticks and
+; ratio-independent. It pushes one word per QUALIFIED falling edge:
+;   interval_ticks[k] = RF_RX_PAUSE_COUNT_CYCLES * word[k] + RF_RX_PAUSE_COUNT_OFFSET
+; = PIO ticks between successive qualified falling edges; word 0 = entry
+; instruction (≈ SM enable) -> first qualified falling edge, same formula.
+; A falling edge is armed only after the pin has been seen high (a pin that
+; is already low at enable is not an edge).
+;
+; Qualification (glitch rejection, BEH-CAP-2 ≈16 ticks ≈ 236 ns): after the
+; falling edge is seen (tick 0) the pin is re-sampled at ticks 2, 6, 10 and
+; 14; it must be low at every sample. With the 0..1 tick detection lag this
+; ACCEPTS every low pulse >= 16 ticks and REJECTS every pulse <= 14 ticks
+; (15 depends on phase). A rejected pulse is ignored; counting continues
+; uninterrupted, so the next interval still spans from the last QUALIFIED
+; edge. Rising-edge (high) spikes inside a pause are not filtered: they can
+; split one pause into two events >= 20 ticks apart; the M2 decoder merges
+; intervals shorter than one pause (32/fc = 160 ticks).
+;
+; Measured by cycle simulation (tests/host/test_pio_sim.py, run at both
+; dividers: TICK = 5 and 2 sysclk per tick), not shown above:
+; - start-up blind window: with the pin high at enable, a falling edge
+;   earlier than ~21-22 ticks after SM start is dropped (entry runs
+;   rearm/set before the first pin look; 21.2..22 ticks at ÷5, 21.5..22 at
+;   ÷2) — enable the SM well before the first expected pause;
+; - in continuous time the bounds are 14.0 ticks (never accepted) and 16.0
+;   ticks (always accepted); in between it depends on the phase of the
+;   edge vs the tick grid (14.2..15.8 at ÷5, 14.5..15.5 at ÷2);
+; - when a high spike inside a pause is rejected and the pause resumes, the
+;   single push is timestamped at the RESUMED low (up to ~26 ticks late),
+;   not at the original fall — the M2 decoder must tolerate this jitter.
+; Not simulated: the 2-flop input synchroniser, a constant 2 sysclk (0.4
+; tick at ÷5, 1 tick at ÷2) added to every edge's detection lag.
+;
+; Counting: X counts DOWN from 0xffffffff, word = ~X. Every variable-length
+; path is balanced at exactly 2 ticks per decrement:
+;   high loop   [hi, hi_dec]                     2 ticks, 1 dec
+;   low loop    [lo, jmp x-- lo]                 2 ticks, 1 dec
+;   qual iter   [q1 x--, q2 pin, q3 x--, q4 y--] 4 ticks, 2 dec
+;   glitch exit (from q2 of iteration i, A at tick 0):
+;               A + (i+1) x [q1..] partial + glitch, g2, hi_dec
+;               = 6 + 4i ticks, 2i + 3 dec   (balanced)
+;
+; ---- cycle accounting (tick 0 = `hi` (A) sees the pin low = edge k) ----
+;   0        hi:     jmp pin hi_dec   -> low: fall through
+;   1..16    q1..q4 x 4 iterations    8 decrements (belong to word k)
+;   17               mov isr, ~x      word k captured
+;   18               push noblock
+;   19       rearm:  mov x, ~null     reset
+;   20               set y, QUAL_ITER-1
+;   21..     lo loop: L iterations (2 ticks, 1 dec) while low
+;   21+2L    lo:     jmp pin hi_dec   high seen (no dec)
+;   22+2L    hi_dec: jmp x-- hi       1 dec
+;   23+2L    hi ... M more high iterations, G ticks*2 of rejected glitches
+;   edge k+1 at 23 + 2(L + M + G);  word k+1 = L + 1 + M + G + 8
+;   => interval = 2N + 5   (COUNT_CYCLES = 2, COUNT_OFFSET = 5)
+; First word: `entry: jmp rearm [18]` puts rearm at e+19 = the position of
+; tick 19 above, so word 0 obeys the same formula measured from e.
+;
+; Limits: X wraps after 2^32 decrements (2^33 ticks = 127 s at 67.8 MHz,
+; both ratios); every `jmp x--`
+; falls through to where it would jump (or wraps to lo), so counts are just
+; modulo 2^32. FIFO full -> word dropped (consumer drains via IRQ/DMA).
+
+.program rf_rx_pause
+.define QUAL_ITER 4             ; 4 x 4 ticks of qualification after tick 0
+
+glitch:
+    jmp x-- g2                  ; dec (completes the pair with the q2 pin test)
+g2:
+    set y, (QUAL_ITER - 1)      ; re-arm qualification counter
+hi_dec:
+    jmp x-- hi                  ; dec; X==0 falls into hi as well
+hi:
+    jmp pin hi_dec              ; tick 0 when low: candidate falling edge
+q1:
+    jmp x-- q2                  ; dec
+q2:
+    jmp pin glitch              ; high again within the window -> reject
+    jmp x-- q4                  ; dec
+q4:
+    jmp y-- q1                  ; 4 iterations; falls through when qualified
+    mov isr, ~x                 ; tick 17: word = decrements since last reset
+    push noblock                ; tick 18
+rearm:
+    mov x, ~null                ; tick 19: reset
+    set y, (QUAL_ITER - 1)      ; tick 20
+.wrap_target
+lo:
+    jmp pin hi_dec              ; pause over (pin high) -> arm falling-edge search
+    jmp x-- lo                  ; dec; X==0 falls through -> .wrap -> lo
+.wrap
+public entry:
+    jmp rearm [18]              ; e .. e+18 -> rearm at e+19 (uniform word 0)
+
+% c-sdk {
+/* Consumer parameters (derived above), in PIO ticks (67.8 MHz). The clock
+ * divider is NOT defined here: it depends on the build's clock ratio and is
+ * passed to rf_rx_pause_program_init() (RF_RX_PAUSE_CLKDIV, rf_ratio.h). */
+#define RF_RX_PAUSE_COUNT_CYCLES  2u    /* PIO ticks per count */
+#define RF_RX_PAUSE_COUNT_OFFSET  5u    /* fixed ticks per interval word */
+#define RF_RX_PAUSE_QUAL_TICKS   16u    /* low pulses >= this always qualify */
+#define RF_RX_PAUSE_REJECT_TICKS 14u    /* low pulses <= this always rejected */
+
+/* BEH-CAP-2: configure (not start) the pause meter on `sm`.
+ * pin = tag RX (input, pull-up, JMP pin), integer clock divider `clkdiv`
+ * (pass RF_RX_PAUSE_CLKDIV = clk_sys / 67.8 MHz; 1..65535, no fraction: a
+ * fractional divider would jitter the 16-tick qualification and the 2w+5
+ * interval), RX FIFO joined (8 deep), manual push (autopush off). Leaves
+ * the SM disabled with PC = entry. Returns false if the SDK refuses the
+ * configuration. */
+static inline bool rf_rx_pause_program_init(PIO pio, uint sm, uint offset, uint pin,
+                                            uint32_t clkdiv)
+{
+    pio_sm_config c = rf_rx_pause_program_get_default_config(offset);
+    sm_config_set_jmp_pin(&c, pin);
+    sm_config_set_in_pins(&c, pin);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+    sm_config_set_in_shift(&c, false, false, 32);   /* autopush off */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+
+    pio_gpio_init(pio, pin);   /* funcsel PIO, input enabled */
+    gpio_pull_up(pin);
+    if (pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, false) != PICO_OK) {
+        return false;
+    }
+    return pio_sm_init(pio, sm, offset + rf_rx_pause_offset_entry, &c) == PICO_OK;
+}
+%}

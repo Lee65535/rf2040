@@ -1,0 +1,122 @@
+# Codegen-identity roots (docs/m3-design.md §12.3, §3.6; tools/check_codegen_identity.py).
+#
+# Every function named here, and (directive `auto-ramfuncs`) every function the BASELINE object places
+# in a `.time_critical.*` section, must disassemble byte-identically (objdump -dr of the relocatable
+# object, relocations by symbol name) in the current build, and the object's compile flags must match
+# the baseline's except for the `allow-define` names below (the documented app definitions, §11.1,
+# which timed code must not read: the identical disassembly proves it does not).
+#
+# Default baseline: release 1.0.0, built per variant and ratio (build-<variant><ratio>).
+#
+# The gate follows every root's relocations (review fix S1 finding 13): the functions and data sections
+# they reach in src/** (flash callees of the flash-ok boundaries below, const tables, engine / capture
+# state) are compared too, so they need no entry here. Build the baseline with tools/codegen_baseline.sh.
+#
+# Syntax: one entry per line; '#' starts a comment.
+#   auto-ramfuncs              every function in a .time_critical.* section of any baseline object
+#   fn <name>                  a function that must exist in the baseline (any section: .time_critical.<name>
+#                              or .text.<name>) and be identical; a missing one is an error
+#   allow-define <NAME>        a -D<NAME>[=...] that may differ between baseline and current flags
+#   object <src-relative path> an object whose compile flags are compared even without a root in it
+
+auto-ramfuncs
+
+# The contract's named timed functions (§3.6 "Not edited", L2): listed explicitly so that a function
+# that moved out of .time_critical (or was renamed) fails instead of silently leaving the auto set.
+fn rf_tag_tx_at
+fn rf_tag_tx_felica_at
+fn rf_tag_tx_chip_at
+fn rf_tag_tx_chip16_at
+fn rf_tag_chip_session_start
+fn rf_tag_rx_start
+fn rf_tag_rx_stop
+fn rf_tag_rx_pop
+fn rf_tag_rx_pause_end
+fn rf_tag_rx_overrun
+fn rf_tag_rx_level
+fn rf_tag_now16
+fn rf_tag_rx_take_skipped
+fn rf_tag_env_rx_start
+fn rf_tag_env_rx_stop
+fn rf_tag_env_rx_pop
+fn rf_tag_env_rx_overrun
+fn rf_engine_reader_xfer
+fn rf_tag_engine_run
+fn felica_tag_engine_run
+fn iso14b_tag_engine_run
+fn iso15693_tag_engine_run
+# The documented flash boundaries of the tag paths (check_ramfunc --flash-ok): flash code, but on the
+# timed path's budget (m0sim), so they stay identical too.
+fn felica_tag_engine_process
+fn iso14b_china2_frame
+
+# App definitions (§11.1) that may appear in the current flags only.
+allow-define RF2040_APP
+allow-define RF2040_HAVE_ISO15693
+allow-define PICO_STACK_SIZE
+allow-define PICO_USE_STACK_GUARDS
+allow-define PICO_RP2040_USB_DEVICE_ENUMERATION_FIX
+allow-define RF_APP_FLASH_PARK
+# O-18: the app's 14B reader wait cap (read only by the flash binding iso14b_reader_rf.c; a timed function
+# that used it would fail its own byte comparison)
+allow-define ISO14B_RD_WAIT_CAP_NFC
+
+# The app's SDK libraries (§11.1, M3-S1b; linked after the common ones, so their include dirs append to
+# the list instead of reordering it): their LIB_* markers and include dirs appear in the current flags
+# only, and the app drops the SDK stdio UART driver (pico_enable_stdio_uart 0) so its marker and include
+# dir appear in the baseline only. M3-S5: tinyusb_device (TinyUSB device stack, §7.1) adds its interface
+# definitions (CFG_TUSB_*, the UFRAME errata fix switch, LIB_* markers) and include dirs (lib/tinyusb/src,
+# the pico_fix enumeration-fix library, linked by tinyusb_device; its fix stays off,
+# PICO_RP2040_USB_DEVICE_ENUMERATION_FIX=0). src/host/tusb_config.h reaches TinyUSB's sources per source.
+allow-define LIB_PICO_MULTICORE
+allow-define LIB_PICO_UNIQUE_ID
+allow-define LIB_PICO_FLASH
+allow-define LIB_HARDWARE_I2C
+allow-define LIB_HARDWARE_WATCHDOG
+allow-define LIB_PICO_STDIO_UART
+allow-include pico-sdk/src/rp2_common/pico_stdio_uart/include
+allow-include pico-sdk/src/rp2_common/hardware_i2c/include
+allow-include pico-sdk/src/rp2_common/pico_unique_id/include
+allow-include pico-sdk/src/rp2_common/pico_flash/include
+# M3-S5 tinyusb_device
+allow-define CFG_TUSB_DEBUG
+allow-define CFG_TUSB_MCU
+allow-define CFG_TUSB_OS
+allow-define PICO_RP2040_USB_DEVICE_UFRAME_FIX
+allow-define LIB_TINYUSB_DEVICE
+allow-define LIB_PICO_FIX_RP2040_USB_DEVICE_ENUMERATION
+allow-include pico-sdk/lib/tinyusb/src
+allow-include pico-sdk/src/rp2_common/pico_fix/rp2040_usb_device_enumeration/include
+
+# M3-S8 (docs/m3-design.md §15.21): the app's SRAM moves (RF_APP_RAMFUNC, src/engine/rf_types.h). Syntax:
+#   moved <name> [<object>]    a function the app image places in `.time_critical.<name>` instead of the
+#                              baseline's `.text.<name>`: compared against that baseline body; only the
+#                              section renames the move causes may differ (check_codegen_identity.py's
+#                              docstring lists them; no veneer / long-call relocation is allowed). The
+#                              optional object (src-relative, e.g. src/felica/felica_codec.c) names the
+#                              object of a static function whose name is not unique.
+# Every RF_APP_RAMFUNC function must be listed (an unlisted `.time_critical.<name>` that is `.text.<name>`
+# in the baseline FAILS), and build.sh requires each listed one to be an SRAM function of every app image
+# (check_ramfunc.py --placed) that core1 cannot reach (check_core1_calls.py --forbid). A demo image keeps
+# `.text.<name>` and compares as before.
+# S7a-2: the FeliCa tag hook (IRQ-masked after the command end) and the frame path it runs
+moved felica_tag_engine_process
+moved felica_process
+moved felica_take_events
+moved felica_poll_tsn
+# S7a / §15.15 analysis 3: the 14B CHINA_II frame hook (in the 14B tag engine's masked stretch)
+moved iso14b_china2_frame
+# S7a-3: the reader decode hot loops (profile §15.15 analysis 5, re-measured in §15.21)
+moved felica_env_events
+moved felica_env_decode
+moved env_half src/felica/felica_codec.c
+moved env_is_start src/felica/felica_codec.c
+moved iso15693_rx_starts
+# App reader hot paths after reusing Type B TX storage for envelope events.
+moved rx_kept
+moved rx_use
+moved rx_sure
+moved iso14b_rx_decode
+moved iso14a_reader_xfer
+moved iso14a_unframe
+moved iso15693_rx_decode

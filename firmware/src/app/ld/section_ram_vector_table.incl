@@ -1,0 +1,42 @@
+/* SPDX-License-Identifier: MIT
+ *
+ * rf2040 M3 app only (docs/m3-design.md §1.5 "Arena alignment hole", §15.16 D-S7b.1): override of the
+ * pico-sdk 2.3.1 file of the same name (pico_standard_link/script_include/section_ram_vector_table.incl),
+ * installed with pico_add_linker_script_override_path() in CMakeLists.txt for RF2040_APP builds only. The
+ * demo images keep the SDK's own file and link byte-identically.
+ *
+ * Why: the reader arena (rf_arena, section .bss.rf_arena, 70 944 B) is 16384-aligned for the sniff env
+ * DMA write ring (ring_size 14, §1.4). Inside .bss that alignment propagated to the whole output section,
+ * so .bss started at the next 16 KB boundary after .data: the hole before it was (-end of .data) mod 16384,
+ * 364 B at 51e0f9b, and 364 more bytes of SRAM code would have moved .bss (and the span) up by 16 KB,
+ * past the 240 KB gate. Placing the arena FIRST in RAM, at ORIGIN(RAM) = 0x20000000 (16384-aligned by
+ * construction), removes that cliff.
+ *
+ * The UART DMA ring also imposed its 2048-byte alignment on .bss. Fit 672 B
+ * of USB buffers in the 736 B gap before the UART ring. The ring ends at
+ * a VTOR-aligned address. Startup clears all three NOLOAD sections.
+ * The SDK .ram_vector_table statement stays outside the cleared range. */
+
+SECTIONS
+{
+    .rf_arena (NOLOAD) : ALIGN(16384) {
+        __rf_arena_start__ = .;
+        *(.bss.rf_arena)
+        __rf_arena_end__ = .;
+    } > RAM
+    ASSERT(ADDR(.rf_arena) == ORIGIN(RAM), "rf2040: .rf_arena must be first in RAM (16384-aligned)")
+
+    .rf_cdc_buffers (NOLOAD) : {
+        *(.bss.rf_cdc_buffers)
+    } > RAM
+    .rf_uart_rx (NOLOAD) : ALIGN(2048) {
+        *(.bss.rf_uart_rx)
+        __rf_app_bss_end__ = .;
+    } > RAM
+    ASSERT(SIZEOF(.rf_uart_rx) == 2048, "rf2040: expected one 2048-byte UART RX ring")
+    ASSERT(ADDR(.rf_uart_rx) - __rf_arena_end__ <= 2048, "rf2040: USB buffers no longer fit before UART RX")
+
+    .ram_vector_table (NOLOAD) : ALIGN(256) {
+        *(.ram_vector_table)
+    } > RAM
+}

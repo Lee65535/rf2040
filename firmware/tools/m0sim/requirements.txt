@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: MIT
+# tools/m0sim (optional: only the cycle-budget check needs these).
+#   python3 -m venv <dir> && <dir>/bin/pip install -r tools/m0sim/requirements.txt
+# Versions validated 2026-12 with CPython 3.15.1 on Linux x86_64.
+unicorn==2.1.4
+capstone==5.0.7
+pyelftools==0.33

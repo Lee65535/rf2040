@@ -1,0 +1,225 @@
+; SPDX-License-Identifier: MIT
+;
+; rf_rx_env — reader-RX envelope-run meter for FeliCa (docs/m2c-felica-design.md
+; §5.1; PIO0 SM1, ÷RF_RX_ENV_CLKDIV = 1, JMP pin = rf_board.reader_rx).
+; Second instance (docs/m2c-iso14b-design.md §6.1): the ISO 14443B tag RX
+; runs the same loaded program on PIO0 SM2 with JMP pin = rf_board.tag_rx and
+; ÷RF_TAG_ENV_CLKDIV (= RF_SYS_PER_TAG_TICK), configured by
+; rf_rx_env_program_init_nopad() below (no pad change: the tag-RX pin stays
+; PIO1's, with its pull-up). Everything below that says "clk" / "clk_sys"
+; means SM cycles: at ÷RF_TAG_ENV_CLKDIV one SM cycle is one tag tick (5 per
+; 1/fc at every ratio), so the counts, offsets and G_eff are tag ticks.
+; The high-sample run rule needs no change for the tag pin (high = carrier
+; present, low = the reader's 10 % ASK dip): START = the end of a low (the
+; rise), END = G_eff after the last high sample (fall + G_eff).
+;
+; Written fresh for rf2040 (D10). The comparator on the raw tank tap
+; (hardware.md §3.2: tap on IN+, DAC threshold on IN-, push-pull output) is
+; high while the tap is above the threshold, so with the threshold just below
+; the idle peak it toggles at carrier rate while the amplitude is high and
+; reads LOW otherwise (pull-down: an idle comparator also reads low). This
+; program turns that into run boundaries.
+;
+; Words (RX FIFO joined, `push noblock`, DMA drains), strictly alternating
+; START, END, START, ... (the first word after enable is a START):
+;   bit 31 = kind (1 START, 0 END), bits 30..0 = count since the previous
+;   word (or since enable);
+;   cycles = RF_RX_ENV_COUNT_CYCLES * count + offset(kind)
+;   (RF_RX_ENV_OFFSET_START / _END), so word k's event lies at the prefix
+;   sum of these from the enable (the cycle the entry instruction executes),
+;   exactly (integer identity, no drift; derived below, proved by
+;   tests/host/test_pio_sim.py).
+;   START: the first HIGH sample of the pin after enable or after an END.
+;          The event time is 0..3 clk after the rising edge as seen at the SM
+;          input (0..1 if seen by the first sample of a 4-cycle loop pass,
+;          2..3 by the second).
+;   END:   G_eff clk_sys after the run's last activity: END - G_eff lies
+;          within [-3, +3] clk of the last HIGH clk of the run (exact
+;          offsets per path below). A silence (no high sample) shorter than
+;          G_eff - 9 never ends a run, one longer than G_eff always does (the
+;          reported END lies a fixed 6 ticks after the decision, which the
+;          exact prefix sums pin; the 4..9-tick spread is the path-dependent
+;          reload latency).
+;   G_eff = RF_RX_ENV_GAP_BASE_CYCLES + RF_RX_ENV_GAP_STEP_CYCLES * g
+;         = 12 + 4 g, g (the gap count) loaded into the OSR once before
+;          enable and kept there (no autopull); rf_rx_env_gap_counts(G)
+;          picks the g closest to a requested G (|G_eff - G| <= 2 for
+;          G >= 10; the contract range 2..64/fc is 50..1600 | 20..640 clk).
+; As-built deviations from §5.1 (docs/m2c-felica-design.md §15 D-S3-1/2):
+;  - a run is a stretch in which HIGH SAMPLES (not rising edges) are less
+;    than G apart. For this comparator (quiet = low) both definitions give
+;    the same START; END counts from the last high sample instead of the
+;    last rising edge, i.e. up to one high phase (<= ~0.5/fc in edge-dense
+;    runs, the pulse width in sparse runs) later — closer to the real end
+;    of the envelope. A pin stuck HIGH is one endless run (cannot happen
+;    with the §3.2 front end; it would end at the capture stop). If the
+;    bench shows the reverse comparator polarity (quiet = high), invert the
+;    pin with the GPIO input override, not in this program (§15 O-S3-2).
+;  - 17 instructions, not <= 12: two counters (time X and gap Y) plus a
+;    sample at least every 2 clk need a 4-cycle loop holding 2 samples, one
+;    X and one Y step, in idle and in the run, plus the two word handlers
+;    (PIO0: rf_rx_period 8 + 17 = 25 of 32).
+;
+; Registers: X = time counter (counts DOWN, one step per 4 cycles; START word
+; = ~X with X started at 0x7FFFFFFF -> bit 31 = 1, END word = ~X with X
+; started at 0xFFFFFFFF -> bit 31 = 0); Y = gap counter (run only, reloaded
+; from the OSR at every activity); OSR = g (never shifted); ISR = word.
+; Before enable (rf_capture_env_start, capture.c): X = RF_RX_ENV_X0
+; (0x7FFFFFFF), OSR = g, PC = idle (exec, outside of time; the joined-FIFO
+; load sequence is §15 D-S3-3). No entry instruction runs inside the program.
+;
+; ---- cycle accounting (tick = clk_sys at ÷1; "R" = the tick of the
+;      instruction that (re)loads X, the reference of the next count) ----
+; Idle pass (I = first `idle` tick after R_prev, I = R_prev + 1):
+;   I+4j   idle:  jmp pin start        sample A (slot 0)
+;   I+4j+1        jmp x-- i2           X step  (slot 1)
+;   I+4j+2 i2:    jmp pin start2 [1]   sample B (slot 2), +1 delay (slot 3)
+;   -> .wrap -> idle at I+4j+4: the pin is sampled every 2 ticks.
+; START via sample A at d = I+4j (count c = j):  start d+1, push d+2,
+;   mov x d+3 = R_S.  Via sample B at d = I+4j+2 (c = j+1): delay d+1,
+;   start2 (nop) d+2, start d+3, push d+4, mov x d+5 = R_S.
+;   Both: R_S = R_prev + 4c + 4 (the nop makes the two paths agree).
+; Run (rl = Y reload, always on slot 1 of the run's 4-cycle pass):
+;   rl     mov y, osr       slot 1  (START falls into it: rl = R_S + 1)
+;   s2:    jmp pin h2       slot 2  sample: high -> h2
+;          jmp x-- s0       slot 3  X step
+;   s0:    jmp pin rl       slot 0  sample: high -> rl (reload at slot 1)
+;          jmp y-- s2       slot 1  Y step; Y == 0 -> falls into END
+;   h2:    jmp x-- rl [1]   slot 3 (X step) + slot 0, then rl at slot 1
+;   X steps at R_S + 3 + 4i; an activity only moves rl, never the phase.
+;   After the last rl, Y = g: the Y step at rl + 4k sees Y == 0 for k =
+;   g + 1, so END (mov isr) runs at e = rl + 4g + 5 = R_S + 2 + 4c (c = X
+;   steps since R_S); push e+1, in e+2, mov x e+3 = R_E = R_S + 5 + 4c.
+; Prefix sums: with OFFSET_START = 0 and OFFSET_END = 9 the sum after an END
+;   is R_E + 1 and after a START R_S - 3 (the enable acts as R = -1:
+;   `idle` executes at tick 0).
+;   START time T_S = R_S - 3 = d (sample A) or d + 2 (sample B); the rise
+;   (pin low at d - 2, high at d) is at d - 1 or d: T_S - rise in [0, 3].
+;   END time T_E = R_E + 1 = rl + 4g + 9 with rl = h + 1 (last high sample h
+;   at s0), h + 3 (at s2, via h2), h + 4 / h + 6 (the START sample itself,
+;   via A / B): T_E - G_eff - h = -2, 0, +1, +3; the last high clk of the
+;   run is h .. h + 1, hence [-3, +3] against it.
+;   The decision (the expiring Y step) is at rl + 4g + 4 = T_E - 5: the last
+;   sample it covers is s0 at rl + 4g + 3, i.e. h + 4g + 4 .. h + 4g + 9.
+; Unsampled stretches:
+;   - inside START (d+1 .. rl) and h2: the run is already decided, a high
+;     sample there could only cause the reload that follows anyway;
+;   - after an END: the 5 ticks from the expiring Y step to `idle` (like
+;     rf_rx_period's detect/push/rearm window): a high pulse that starts and
+;     ends inside them is not seen; a longer one is a START up to 5 ticks
+;     late. An END needs >= G_eff of silence first, so this costs nothing in
+;     edge-dense runs (the next carrier pulse is caught).
+; Word rate: START -> END >= G_eff (>= 12) ticks, END -> START >= 5 ticks;
+;   the 8-deep FIFO and a high-priority DMA channel take that.
+; Limits: X and Y wrap after 2^32 steps (2^34 clk_sys: >= 50 s; a capture
+;   window is <= 50 ms, RF_ENGINE_MAX_XFER_NFC). `jmp x--` at X == 0 falls
+;   through: harmless for `jmp x-- s0` / `jmp x-- i2` (target = next), h2's
+;   fall-through (into start2) would emit a spurious START — unreachable.
+;   The 2-flop input synchroniser (2 clk) delays every event equally and is
+;   not modelled (tests/host/pio_sim.py).
+
+.program rf_rx_env
+h2:
+    jmp x-- rl [1]          ; slot 3 X step (+ slot 0), reload at slot 1
+start2:
+    nop                     ; START from sample B: +1 tick (uniform R_S)
+start:
+    mov isr, ~x             ; START word: 0x80000000 | count (X from 0x7FFFFFFF)
+    push noblock
+    mov x, ~null            ; run time base (END word bit 31 = 0)
+rl:
+    mov y, osr              ; slot 1: gap reload (g)
+s2:
+    jmp pin h2              ; slot 2: high -> activity
+    jmp x-- s0              ; slot 3: X step (target = next)
+s0:
+    jmp pin rl              ; slot 0: high -> activity (reload at slot 1)
+    jmp y-- s2              ; slot 1: Y step; Y == 0 -> END
+    mov isr, ~x             ; END word: count (bit 31 = 0)
+    push noblock
+    in y, 1                 ; Y == ~0 here: ISR = 0x80000000 (IN shifts right)
+    mov x, ~isr             ; X = 0x7FFFFFFF: the next START has bit 31 = 1
+.wrap_target
+public idle:
+    jmp pin start           ; sample A (slot 0)
+    jmp x-- i2              ; X step (target = next)
+i2:
+    jmp pin start2 [1]      ; sample B (slot 2), delay = slot 3
+.wrap
+
+% c-sdk {
+/* Decoder parameters (derived above, proved by tests/host/test_pio_sim.py;
+ * docs/m2c-felica-design.md §5.1, felica_env_cfg_t). The clock divider is
+ * not defined here: pass RF_RX_ENV_CLKDIV (= 1, src/engine/rf_ratio.h). */
+#define RF_RX_ENV_COUNT_CYCLES     4u           /* clk_sys per count */
+#define RF_RX_ENV_OFFSET_START     0u           /* fixed clk_sys of a START word */
+#define RF_RX_ENV_OFFSET_END       9u           /* fixed clk_sys of an END word */
+#define RF_RX_ENV_KIND_START       0x80000000u  /* bit 31: 1 START, 0 END */
+#define RF_RX_ENV_COUNT_MASK       0x7FFFFFFFu  /* bits 30..0: count */
+#define RF_RX_ENV_GAP_BASE_CYCLES  12u          /* G_eff = BASE + STEP * g */
+#define RF_RX_ENV_GAP_STEP_CYCLES  4u
+#define RF_RX_ENV_X0               0x7FFFFFFFu  /* X before enable (START kind bit) */
+
+/* Gap count g for a requested gap of gap_cyc clk_sys: the g with G_eff =
+ * 12 + 4 g closest to gap_cyc (ties up), 0 below 12. |G_eff - gap_cyc| <= 2
+ * for gap_cyc >= 10. */
+static inline uint32_t rf_rx_env_gap_counts(uint32_t gap_cyc)
+{
+    if (gap_cyc <= RF_RX_ENV_GAP_BASE_CYCLES) {
+        return 0u;
+    }
+    return (gap_cyc - RF_RX_ENV_GAP_BASE_CYCLES + RF_RX_ENV_GAP_STEP_CYCLES / 2u) /
+           RF_RX_ENV_GAP_STEP_CYCLES;
+}
+
+/* Configure (not start) the env meter on `sm`: pin = reader RX (input,
+ * pull-down, JMP pin and IN base), integer clock divider `clkdiv` (pass
+ * RF_RX_ENV_CLKDIV = 1: the counts above are clk_sys cycles only at ÷1), IN
+ * shift RIGHT (the END handler's `in y, 1` puts bit 31), autopush off,
+ * autopull off, RX FIFO joined (8 deep). Leaves the SM disabled with PC =
+ * idle. Before each enable the caller must load X = RF_RX_ENV_X0 and OSR =
+ * g (rf_capture_env_start: the joined TX FIFO has no storage, so it unjoins,
+ * puts both words, execs pull / mov x, osr / pull, and rejoins, which
+ * flushes the FIFOs). Returns false if the SDK refuses the configuration. */
+static inline bool rf_rx_env_program_init(PIO pio, uint sm, uint offset, uint pin,
+                                          uint32_t clkdiv)
+{
+    pio_sm_config c = rf_rx_env_program_get_default_config(offset);
+    sm_config_set_jmp_pin(&c, pin);
+    sm_config_set_in_pins(&c, pin);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+    sm_config_set_in_shift(&c, true, false, 32);    /* right, autopush off */
+    sm_config_set_out_shift(&c, true, false, 32);   /* OSR holds g: autopull off */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+
+    pio_gpio_init(pio, pin);   /* funcsel PIO, input enabled */
+    gpio_pull_down(pin);
+    if (pio_sm_set_consecutive_pindirs(pio, sm, pin, 1, false) != PICO_OK) {
+        return false;
+    }
+    return pio_sm_init(pio, sm, offset + rf_rx_env_offset_idle, &c) == PICO_OK;
+}
+
+/* Configure (not start) a second instance of the meter on `sm` of the PIO
+ * that already holds the program at `offset` (docs/m2c-iso14b-design.md
+ * §6.1: PIO0 SM2, tag RX): JMP pin and IN base = `pin`, integer clock
+ * divider `clkdiv` (pass RF_TAG_ENV_CLKDIV: one SM cycle per tag tick),
+ * shifts and FIFO join exactly as rf_rx_env_program_init(), but NO pad,
+ * pull, function-select or pindir change: PIO inputs read any GPIO, and the
+ * pin stays with whichever block owns it (PIO1's rf_rx_pause, pull-up).
+ * Leaves the SM disabled with PC = idle; the caller loads X = RF_RX_ENV_X0
+ * and OSR = g before each enable (tag.c, as rf_capture_env_start). Returns
+ * false if the SDK refuses the configuration. */
+static inline bool rf_rx_env_program_init_nopad(PIO pio, uint sm, uint offset, uint pin,
+                                                uint32_t clkdiv)
+{
+    pio_sm_config c = rf_rx_env_program_get_default_config(offset);
+    sm_config_set_jmp_pin(&c, pin);
+    sm_config_set_in_pins(&c, pin);
+    sm_config_set_clkdiv_int_frac8(&c, clkdiv, 0u);
+    sm_config_set_in_shift(&c, true, false, 32);    /* right, autopush off */
+    sm_config_set_out_shift(&c, true, false, 32);   /* OSR holds g: autopull off */
+    sm_config_set_fifo_join(&c, PIO_FIFO_JOIN_RX);
+    return pio_sm_init(pio, sm, offset + rf_rx_env_offset_idle, &c) == PICO_OK;
+}
+%}
