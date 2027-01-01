@@ -4,6 +4,8 @@
 
 **rf2040** is a 13.56 MHz NFC reader built around the Raspberry Pi RP2040. It uses the RP2040 and external analog circuitry to read, write and emulate cards without a dedicated NFC front-end chip.
 
+![KiCad render of RF2040 1.0.0 with white solder mask, ENIG pads, surface-mount components and a blue RP2040-Zero](hardware/1.0.0/RF2040-1.0.0.png)
+
 It supports ISO 14443-A/B, ISO 15693 and FeliCa. The firmware can read and write NTAG pages and MIFARE Classic blocks. It also supports raw frame exchange with ISO 14443-B cards.
 
 USB serial and UART support a [subset of PN532 commands](firmware/README.md#pn532). A host can poll for cards with `InAutoPoll` and use `InDataExchange` to read or write NTAG pages or exchange APDUs with ISO-DEP cards. In [target mode](firmware/docs/pn532-target.md), `TgInitAsTarget` lets the host answer an external reader as an NFC-A or FeliCa card.

@@ -4,6 +4,8 @@
 
 **rf2040** 是基于树莓派 RP2040 的 13.56 MHz NFC 读卡器，不依赖现成的 NFC 前端芯片，仅靠 RP2040 本身和外围模拟电路实现读写卡与卡模拟（card emulation）。
 
+![RF2040 1.0.0 的 KiCad 渲染图，白色阻焊、沉金焊盘，装有贴片元件和蓝色 RP2040-Zero](hardware/1.0.0/RF2040-1.0.0.png)
+
 支持 ISO 14443-A/B、ISO 15693 和 FeliCa。可以读写 NTAG 的数据页和 MIFARE Classic 的数据块，也可以和 ISO 14443-B 卡收发原始帧。
 
 USB 串口和 UART 都支持[部分 PN532 命令](firmware/README.md#pn532)。上位机可以用 `InAutoPoll` 寻卡，用 `InDataExchange` 读写 NTAG 或与 ISO-DEP 卡收发 APDU。用 [`TgInitAsTarget`](firmware/docs/pn532-target.md) 模拟 NFC-A 或 FeliCa 卡时，由上位机处理读卡器发来的命令。
