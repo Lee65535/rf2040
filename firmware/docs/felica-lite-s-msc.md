@@ -14,7 +14,7 @@ record or stops emulation. Both the default and Aime builds support this.
    with DTR enabled. On an idle board, send `tag start felica 0` for
    the first record. For the second record, use `tag start felica 1`.
 3. A successful start for the first record replies
-   `/tag started type=felica record=0`. Check `tag status` for
+   `tag started type=felica record=0`. Check `tag status` for
    `mode=0x0430 record=0 active=1 busy=0` and `stats tag` for activity.
    Use a separate FeliCa reader to poll system `FFFF` and compare the
    returned IDm and PMm with the first 16 bytes of the image.
@@ -22,11 +22,11 @@ record or stops emulation. Both the default and Aime builds support this.
    changing records or remounting the volume. This clears Mode and
    TagAddr and discards unsaved changes.
 
-If the terminal reports `/tag eject`, verify `msc status` and eject the
-disk on the host. A `/tag busy` response leaves the selection unchanged.
-After `/tag pending`, wait for `busy=0` and check `active` before deciding
+If the terminal reports `tag eject`, verify `msc status` and eject the
+disk on the host. A `tag busy` response leaves the selection unchanged.
+After `tag pending`, wait for `busy=0` and check `active` before deciding
 whether to retry. If the file is missing or the record cannot be loaded,
-`/tag failed` may leave Mode set. Use `tag stop` before selecting again.
+`tag failed` may leave Mode set. Use `tag stop` before selecting again.
 
 ## Image layout
 

@@ -21,6 +21,17 @@ cmake --build firmware/build-1.0.0-r25
 
 刷入编译目录里的 `rf2040.uf2`。按住 Zero 的 BOOT 键插上 USB，松开按键，把 UF2 复制到 `RPI-RP2`。写完会重启。再刷时也可以在串口输入 `boot` 进入下载模式。
 
+1.0.0 和 C2 的 App 都支持 **1200 波特率触发 BOOTSEL**。用 1200 打开 USB 串口，拉高 DTR 再拉低，无需发送命令。驱动若在关闭串口时保持 DTR 高电平，请显式拉低。下面的 pySerial 示例把 `COM4` 换成实际端口即可。
+
+```python
+import serial
+
+with serial.Serial("COM4", 1200) as port:
+    port.dtr = False
+```
+
+板子会先写回 U 盘缓存。若写回失败或仍有设置保存、格式化操作未完成，板子会继续运行，待操作完成后可重新触发。
+
 **刷机前先[核对底板丝印](../README.md)。** 1.0.0 要主动驱动 GP3，旧板的 GP3 连着串口接收线。固件能辨认模块，认不出底板。1.0.0 要求 Zero 的 GP2 和 GP7 各采样八次全为低电平，否则会在 USB 启动前停下。焊好模块再试。
 
 <a id="build-an-app-for-c2-or-1.0.0"></a>
@@ -32,23 +43,54 @@ cmake --build firmware/build-1.0.0-r25
 
 ## USB 串口命令
 
-串口选 115200，打开 DTR，关闭本地回显。每行一条命令，按回车执行。输入 `board` 或旧写法 `/board`，设备都会先回显输入，再返回以 `/board carrier=` 开头的一行。
+串口选 115200，打开 DTR，关闭本地回显。每行一条命令，按回车执行。输入 `board` 或旧写法 `/board`，设备都会先回显输入，再返回以 `board carrier=` 开头的一行。回复不再带前导 `/`。
 
 按 Tab 补全命令和参数。比如 `rea<Tab>po<Tab>a` 会补成 `reader poll a`，`tag start <Tab>` 会列出可用卡型。终端需要把 Tab 键发给串口。
+
+按 ↑ 和 ↓ 浏览最近 5 条命令，选好后可以编辑，按回车才执行。按 ↓ 越过最新记录可恢复未输入完的内容。历史保存在内存中，串口断开后清空。`reader mblk` 也会保留并回显完整密钥。
 
 Zero 上的指示灯蓝色表示等待 USB，绿色表示已枚举，挂起时熄灭，启动出错时为红色。它和面板上的四颗灯分开控制。
 
 | 功能 | 命令 |
 |---|---|
-| 检查连接 | `ping` 应答 `ok pong`。用 `info` 看固件版本、时钟倍率和编译时选的底板 |
+| 检查连接 | `ping` 应答 `ok pong`。`info` 中的 `version=` 是固件版本，`fw=` 末尾是时钟倍率，`carrier=` 是编译时选的底板 |
 | 引脚、时钟和工作状态 | `board`、`clock`、`status` |
 | 读卡 | `reader open` → `reader poll a` → `reader close`。可换成 `f`、`b` 或 `v`，详见[命令表](docs/reader-console.md) |
 | 接收偏置和读卡统计 | `reader bias` 查看 1.0.0 偏置，`stats reader` 查看命中和漏读计数 |
-| 面板灯测试 | `rgb test`、`rgb off`。1.0.0 用 `rgb budget` 查看限流设置，默认 60 mA，读卡开场期间默认暂停刷新 |
+| 面板灯测试 | `rgb test`、`rgb off`。1.0.0 用 `rgb budget` 查看限流设置，默认 100 mA。见[面板灯效](#面板灯效) |
 | 卡模拟 | `help tag` 列出卡型、文件名和记录大小。用法见 [FeliCa Lite-S 示例](docs/felica-lite-s-msc.md) |
 | 切回控制台 | 串口进入二进制协议后，关闭再打开端口，让 DTR 重新拉高 |
 
 自动偏置下，NFC-A、FeliCa 和 ISO 15693 各自记住上次成功的极性，漏读后在下次寻卡时切换。Type B 固定用低电平。排查时固定卡片，在打开的读卡会话里分别试 `reader bias low` 和 `reader bias high`，最后用 `reader bias auto` 恢复。见 [1.0.0 测试记录](docs/1.0.0-rgb-bench.md)。
+
+### 面板灯效
+
+1.0.0 每次启动时的面板电流预算为 100 mA。`rgb budget 60` 可临时调低预算，`rgb budget default` 恢复 100 mA。0–100 mA 可直接设置，101–144 mA 需要 `override`，会解除三色同时点亮时的灰阶限制。
+
+| 命令示例 | 效果 |
+|---|---|
+| `rgb breathe blue` | 整板蓝色呼吸，3.2 秒一个周期 |
+| `rgb cycle` | 整板同步渐变，6 秒转一圈 |
+| `rgb chase 255 80 0` | 橙色跑马灯，亮点后面带两颗渐暗的灯 |
+| `rgb wave` | 从第一颗开始逐颗亮起，全亮后再从第一颗开始逐颗熄灭 |
+| `rgb rainbow` | 各颗灯同时显示不同颜色，彩虹沿灯带滚动 |
+
+`breathe`、`chase` 和 `wave` 默认白色，可接 `red`、`green`、`blue`、`white`、三个 0–255 的 RGB 分量或六位十六进制颜色。固定颜色和灯效都支持 `#FF5000`、`0xFF5000` 和 `FF5000`。`rgb level 80` 可在播放时调亮度。用 `rgb off` 熄灯，或用 `rgb blue` 等固定颜色结束动画。
+
+`rgb speed` 查询五种动画共用的速度，`rgb speed 0` 暂停，`rgb speed 50` 半速，`rgb speed 100` 原速，`rgb speed 200` 双速。范围是 0–255，单位为百分比。调速保留当前进度，不影响读卡提示或自检。只有执行 `rgb save` 才会把灯效、颜色、亮度和速度写入 Flash。
+
+以下命令把橙色波浪设为开机灯效。
+
+```text
+rgb wave #FF5000
+rgb level 80
+rgb speed 150
+rgb save
+```
+
+收到 `rgb saved` 后，下次启动会直接播放橙色波浪，跳过开机灯光自检。要让面板开机保持熄灭，先发 `rgb off`，再发 `rgb save`。读卡提示色、读卡联动开关和台架测试参数不会保存。
+
+`reader watch` 和 `reader poll` 寻卡时亮白灯，读到卡变蓝，出错变红。`watch` 移卡后恢复白色，单次 `poll` 保留结果。按 Ctrl-C 停止连续寻卡，或用 `reader stop` 清除读卡灯色。1.0.0 默认只在读卡间隙更新状态灯，发 `reader close` 释放射频场后动画继续播放。用 `rgb reader off` 关闭联动，`rgb reader on` 恢复。
 
 ### 读卡和卡模拟
 

@@ -26,7 +26,7 @@ these commands. The observer remains passive throughout.
    from the data port. A fetch returns up to 256 bytes. Repeat while
    traffic runs. Waiting for BUSY to clear would stall the fetch loop.
 3. Alternatively, in a fresh USB CDC console session with DTR asserted,
-   send `sniff` followed by a newline. Repeat until `/sniff none`.
+   send `sniff` followed by a newline. Repeat until `sniff none`.
    This command drains the same record ring. It cannot start a capture.
    If using the USB PN532 register tunnel to control Shortcut, close and
    reopen the serial port before using console commands.
@@ -39,7 +39,7 @@ Detector setup time is excluded. Later meter restarts keep this time
 origin. 1.0.0 restores the boot bias (GP3 low, GP1 inverted) and allows
 50 µs to settle before enabling the meters.
 See [sniff_rec.h](../src/sniff/sniff_rec.h) for the binary format.
-The CDC format is `/sniff <time hex> <flags hex> <protocol hex> <bit count> <data hex> <parity hex>`.
+The CDC format is `sniff <time hex> <flags hex> <protocol hex> <bit count> <data hex> <parity hex>`.
 Flag bit 0 denotes a tag reply, bit 1 a valid CRC_A and bit 3 a preceding loss.
 The 32-bit time wraps after approximately 316.7 seconds.
 
@@ -60,7 +60,7 @@ period of timing uncertainty. A restart clears the pairing. Unsupported
 requests, authentication exchanges, unsolicited or duplicate replies,
 malformed requests, and truncated frames produce no r10 records. The
 decoder can flag parity and collision errors on public replies. The
-`sdec` group in the `/stats` response counts decoded frames before this filter.
+`sdec` group in the `stats` response counts decoded frames before this filter.
 Use test fixtures with public data. A frame decoder cannot determine
 whether an individual test page contains sensitive content.
 

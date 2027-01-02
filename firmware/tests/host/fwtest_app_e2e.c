@@ -36,7 +36,7 @@
  *                with its field BY NAME; core0's groups (flash / store / sniff / sdec fakes, disp real)
  *                likewise; S7b's hook (rf_hook_stats_more): since the S7 integration (§15.18 D-S7.1) the
  *                real src/app/rf_stats_stack.c over the real src/app/rf_stack.c, on two painted host arrays
- *                standing in for core0's SCRATCH_Y and core1's stack: "/stats stack" equals rf_stack_stats
+ *                standing in for core0's SCRATCH_Y and core1's stack: "stats stack" equals rf_stack_stats
  *                and the expected high-water / size / painted bytes, and a deeper use shows in the next dump;
  *   wd_cause     (review fix, D-S7c.7) the reset cause on a watchdog register model: after /reboot / UF2
  *                (REASON set, SCRATCH4 without the SDK's non-reboot magic) wd_reboot=0, wd_any=1, though a
@@ -189,7 +189,7 @@ static void reopen(void)
 
 /* ---------------------------------------------------------------- /stats parsing */
 static uint32_t g_dump_from;
-/* "/stats" and wait for "/stats end"; true if it came */
+/* "/stats" and wait for "stats end"; true if it came */
 static bool stats_dump(void)
 {
     cdc_poll();
@@ -198,7 +198,7 @@ static bool stats_dump(void)
     for (unsigned i = 0; i < 200u; i++) {
         crun(1u);
         g_ctext[g_ctext_n] = 0;
-        if (strstr(&g_ctext[g_dump_from], "/stats end\r\n") != (char *)0) return true;
+        if (strstr(&g_ctext[g_dump_from], "stats end\r\n") != (char *)0) return true;
     }
     return false;
 }
@@ -207,7 +207,7 @@ static char g_line[512];
 static const char *stats_line(const char *grp)
 {
     char pfx[40];
-    (void)snprintf(pfx, sizeof pfx, "/stats %s ", grp);
+    (void)snprintf(pfx, sizeof pfx, "stats %s ", grp);
     g_ctext[g_ctext_n] = 0;
     const char *p = strstr(&g_ctext[g_dump_from], pfx);
     if (p == (const char *)0) return (const char *)0;
@@ -308,7 +308,7 @@ static void t2_script(uint8_t atqa0, const char *what)
 static void sc_three_hosts(void)
 {
     uboot(0u, true);
-    CHECK(stats_dump(), "/stats before any host");
+    CHECK(stats_dump(), "stats before any host");
     CHECK(sval("sys", "lock") == 0 && sval("sys", "ratio") == RF_SYS_PER_FC && sval("sys", "board") == 0 &&
               sval("sys", "wd_reboot") == 0 && sval("sys", "wd_any") == 0,
           "sys: no lock yet, ratio, board Pico, no watchdog reset (power-on)");
@@ -336,7 +336,7 @@ static void sc_three_hosts(void)
     CHECK(host_link_lock()->t == RF_TRANSPORT_I2C, "still locked to I2C");
     /* /stats after a DTR edge */
     reopen();
-    CHECK(stats_dump(), "/stats after the sessions");
+    CHECK(stats_dump(), "stats after the sessions");
     rf_reader_diag_t rd;
     rf_reader_diag_get(&rd);                    /* the host harness runs both cores serially */
     CHECK(reader_hits_before >= 0 && sval("reader", "hits") == rd.hits && rd.hits > reader_hits_before &&
@@ -1018,12 +1018,12 @@ static void sc_stats_map(void)
           "every group has exactly its keys");
     /* Exactly one echo, then core0's groups, core1's, S7b's stack group and the end. */
     static const char *const order[] = { "/stats\r\n",
-                                         "/stats disp ", "/stats flash ", "/stats store ", "/stats sniff ",
-                                         "/stats sdec ", "/stats reader ", "/stats tag ", "/stats tagrssi ", "/stats sys ",
-                                         "/stats core1 ", "/stats i2c ",
-                                         "/stats regmap ", "/stats uart ", "/stats hlink ", "/stats cdc ",
-                                         "/stats msc ", "/stats park ", "/stats log ", "/stats stack ",
-                                         "/stats end\r\n" };
+                                         "stats disp ", "stats flash ", "stats store ", "stats sniff ",
+                                         "stats sdec ", "stats reader ", "stats tag ", "stats tagrssi ", "stats sys ",
+                                         "stats core1 ", "stats i2c ",
+                                         "stats regmap ", "stats uart ", "stats hlink ", "stats cdc ",
+                                         "stats msc ", "stats park ", "stats log ", "stats stack ",
+                                         "stats end\r\n" };
     const char *p = &g_ctext[g_dump_from];
     bool ok = true;
     for (unsigned i = 0; ok && i < sizeof order / sizeof order[0]; i++) {
@@ -1035,7 +1035,7 @@ static void sc_stats_map(void)
     CHECK(usb_cdc_stats()->tx_dropped == 0u, "nothing dropped");
     /* read at print time: a deeper core1 use shows in the next dump, core0 unchanged */
     stk_touch(g_stk1, 8192u / 4u, 3000u);
-    CHECK(stats_dump(), "/stats again");
+    CHECK(stats_dump(), "stats again");
     CHECK(sval("stack", "c1_used") == 3000 && sval("stack", "c0_used") == 700, "stack: c1 high-water 3000 now (%s)",
           stats_line("stack") ? g_line : "no line");
 
@@ -1054,7 +1054,7 @@ static void sc_stats_map(void)
         const char *data = echoed ? reply + strlen(query) : reply;
         const char *end = strstr(data, "\r\n");
         CHECK(echoed && !strncmp(data, order[i], len) && end && end > data + len &&
-              !strcmp(end, "\r\n/stats end\r\n"), "single group %s gave [%s]", order[i], reply);
+              !strcmp(end, "\r\nstats end\r\n"), "single group %s gave [%s]", order[i], reply);
     }
     CHECK(!usb_cdc_stats()->tx_dropped, "no bytes lost querying all groups individually");
 }
@@ -1112,7 +1112,7 @@ static void sc_stats_guard(void)
               buf[sizeof(rf_stats_c0_t)] == 0xA5u, "STATS, exact size: filled, the canary after it intact (rc %d)",
           (int)r.rc);
     crun(20u);
-    CHECK(stats_dump(), "/stats still works afterwards");
+    CHECK(stats_dump(), "stats still works afterwards");
 }
 
 #if RF2040_AIME_CMD

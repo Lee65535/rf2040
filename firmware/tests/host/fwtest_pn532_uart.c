@@ -54,6 +54,7 @@
  * The 15693 transport reaches the air15693 model when a scenario sets g_card_v (fwtest_usb_cdc.c's reader
  * console scenarios); no scenario here does. */
 #define _DEFAULT_SOURCE
+#include "hal/rf_leds.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -386,15 +387,36 @@ void rf_pers_set_cal_cancel(bool (*cancel)(void)) { (void)cancel; }
 unsigned g_led_selftest_starts, g_led_panel_calls;
 static uint8_t g_led_level;
 void rf_leds_brightness(uint8_t level) { g_led_level = level; }
+static uint8_t g_led_speed = 100u;
+void rf_leds_set_speed(uint8_t percent) { g_led_speed = percent; }
+uint8_t rf_leds_speed(void) { return g_led_speed; }
 uint8_t rf_leds_level(void) { return g_led_level; }
 uint8_t g_led_panel_r, g_led_panel_g, g_led_panel_b;
 void rf_leds_selftest_start(void) { g_led_selftest_starts++; }
+static rf_led_effect_t g_effect;
 void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b)
 {
+    g_effect = RF_LED_STATIC;
     g_led_panel_calls++;
     g_led_panel_r = r;
     g_led_panel_g = g;
     g_led_panel_b = b;
+}
+static rf_reader_led_t g_reader_led;
+void rf_leds_reader(rf_reader_led_t state) { g_reader_led = state; }
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
+{
+    g_effect = effect;
+    g_led_panel_r = r;
+    g_led_panel_g = g;
+    g_led_panel_b = b;
+}
+rf_led_effect_t rf_leds_get_effect(uint8_t rgb[3])
+{
+    rgb[0] = g_led_panel_r;
+    rgb[1] = g_led_panel_g;
+    rgb[2] = g_led_panel_b;
+    return g_effect;
 }
 bool rf_leds_step(uint32_t now_us) { (void)now_us; return false; }
 

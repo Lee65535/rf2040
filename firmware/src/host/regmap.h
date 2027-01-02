@@ -59,6 +59,7 @@
 #include <stdint.h>
 
 #include "rf_types.h"     /* RF_RAMFUNC, rf_status_t */
+#include "rf_settings.h"
 #include "rf_mailbox.h"   /* rf_req_t, rf_rsp_t, rf_lane_t, rf_status_slot_t, rf_mb_lend_t, jobs */
 #include "rf_pers.h"      /* rf_pers_desc_t */
 #include "rf_reader.h"    /* rf_xfer_job_t */
@@ -247,6 +248,7 @@ void    rm_thread_poll(rm_t *m);                 /* txq -> trigger table §5.4 -
 void    rm_thread_complete(rm_t *m, const rf_rsp_t *rs);   /* one popped response (other sources ignored) */
 void    rm_set_tunnel_pn(rm_t *m, struct pn532 *pn);       /* M3-S4: the tunnel's pn532_t */
 void    rm_settings_set(rm_t *m, const uint8_t rec[RM_SET_LEN]);   /* load the shadow (boot snapshot) */
+void    rm_settings_rgb_set(rm_t *m, const rf_settings_t *rgb);
 void    rm_settings_byte_set(rm_t *m, uint32_t idx, uint8_t v);    /* update one shadow byte (core1) */
 /* Queue a Mode + TagAddr write from the console only if the sampled
  * register pair is still current and no host transaction is in progress. */

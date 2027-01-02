@@ -271,6 +271,11 @@ void rf_pers_set_cal_cancel(bool (*cancel)(void)) { g_cal_cancel = cancel; }
 static unsigned g_led_steps, g_led_start;
 static uint8_t g_led_level, g_led_boot_level;
 void rf_leds_brightness(uint8_t level) { g_led_level = level; }
+void rf_leds_set_speed(uint8_t percent) { (void)percent; }
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
+{
+    (void)effect; (void)r; (void)g; (void)b;
+}
 void rf_leds_selftest_start(void) { g_led_start++; g_led_boot_level = g_led_level; }
 bool rf_leds_step(uint32_t now_us) { (void)now_us; g_led_steps++; return false; }
 

@@ -9,6 +9,7 @@ void rf_leds_stress(rf_led_stress_t mode) { g_stress = mode; }
 rf_led_stress_t rf_leds_stress_mode(void) { return g_stress; }
 uint32_t rf_leds_frames(void) { return 17u; }
 #include "rf2040_pins.h"
+bool rf_leds_reader_gap(bool idle) { (void)idle; return true; }
 static bool g_hold_enabled = true;
 bool rf_leds_hold_enabled(void) { return g_hold_enabled; }
 void rf_leds_set_hold_enabled(bool enabled) { g_hold_enabled = enabled; }

@@ -63,7 +63,7 @@ set(RF2040_SOURCES
     src/board/rf_board.c        # board tables + ID decision (pure C)
     src/board/rf_tx.c           # C2 reader drive and ASK profiles
     src/board/rf_board_derive.c # board-derived HAL pin state (pure C)
-    src/board/rf_led_budget.c   # LED frame + 60 mA budget scaling (pure C)
+    src/board/rf_led_budget.c   # LED frame + current budget scaling (pure C)
     src/hal/board_hw.c          # board ID from GP2 + GP7 (first thing in main)
     src/hal/clock.c
     src/hal/carrier.c
@@ -573,6 +573,16 @@ target_link_libraries(rf2040
     hardware_dma
 )
 if(RF2040_APP)
+    # Refresh on incremental builds too, including commits and tag changes.
+    add_custom_target(rf2040_version
+        COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/fw_version.py
+                ${CMAKE_CURRENT_BINARY_DIR}/rf2040_version.h
+        BYPRODUCTS ${CMAKE_CURRENT_BINARY_DIR}/rf2040_version.h
+        VERBATIM)
+    add_dependencies(rf2040 rf2040_version)
+    set_property(SOURCE src/host/usb_cdc.c APPEND PROPERTY INCLUDE_DIRECTORIES
+        "${CMAKE_CURRENT_BINARY_DIR}")
+
     # M3-S5: tinyusb_device (TinyUSB 0.18.0, MIT, used as a library; device stack on core1, §7.1).
     target_link_libraries(rf2040 pico_multicore pico_flash hardware_i2c hardware_watchdog pico_unique_id
         tinyusb_device)

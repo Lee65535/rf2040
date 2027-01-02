@@ -17,48 +17,49 @@
  * by CR, LF or CRLF. The FeLeeCa subset (help, ping, info, boot, reset) ends replies with one ok/err
  * status. `info` also names the carrier the image was built for. No banner. Echo printable input,
  * BS or DEL as BS space BS, and Enter as CRLF.
- * All commands accept one optional leading slash. Echo the spelling received. RF2040 replies keep
- * their slash prefix for host tools. Invalid /commands return "/err", plain ones "err unsupported".
- *   ver       "/ver rf2040 m3 <VID:PID> <compat|default>"
+ * All commands accept one optional leading slash. Only the input echo retains it.
+ * Invalid /commands return "err", plain ones "err unsupported".
+ *   ver       "ver rf2040 m3 <VID:PID> <compat|default>"
  *   board     build selection, module identification samples, RF and LED wiring
  *   clock     SDK clock settings and elapsed time of the boot metronome check
  *   status    live mode, host lock and status without an RF request
- *   log       toggles the rf_log mirror or on/off/status; refused under an I2C lock ("/log off
+ *   log       toggles the rf_log mirror or on/off/status; refused under an I2C lock ("log off
  *             i2c"): the LogPort owns rf_log then (D-S4.12 ruling: one consumer cursor)
  *   set       the settings snapshot core1 started with (read-only: settings are changed through the
  *             regmap; [inf], D-S5.9; sniff and format are additions, D-S5.9)
  *   reboot    flushes the MSC cache (bounded), answers, then watchdog reboot if the sync succeeded
  *   bootsel   the same into the USB boot ROM (reset_usb_boot)
  *   sniff     one RF_OP_SNIFF_FETCH on RF_SRC_CDC (§8.3, M3-S6): one line per record fetched (whole
- *             records, <= 256 B per fetch), "/sniff <t_nfc 8 hex> <flags 2 hex> <proto 2 hex> <nbits
+ *             records, <= 256 B per fetch), "sniff <t_nfc 8 hex> <flags 2 hex> <proto 2 hex> <nbits
  *             decimal> <data hex>[ <parity hex>]" (src/sniff/sniff_rec.h layout; no data / parity field
- *             when empty); "/sniff none" (a session runs, nothing pending), "/sniff off" (no session:
- *             the fetch is rejected), "/sniff busy" (mailbox full). No answer end marker: repeat
- *             sniff until "/sniff none" to drain the ring. Records leave the ring only when their text
+ *             when empty); "sniff none" (a session runs, nothing pending), "sniff off" (no session:
+ *             the fetch is rejected), "sniff busy" (mailbox full). No answer end marker: repeat
+ *             sniff until "sniff none" to drain the ring. Records leave the ring only when their text
  *             fits (D-S6.19): a sniff line is held (not read, like a frame held for its response) while
  *             the TX ring has less than CDC_SNIFF_OUT free, and while a fetch is outstanding every other
  *             writer (the log mirror, console answers) leaves CDC_SNIFF_OUT free for its answer.
- *   format    console FAT_FORMAT (§7.1 rule, usb_msc_format): "/format ok" / "refused" / "failed" / "pending"
- *   msc       USB storage switch: `msc` shows the state ("/msc on" / "/msc off"), `msc toggle`
+ *   format    console FAT_FORMAT (§7.1 rule, usb_msc_format): "format ok" / "refused" / "failed" / "pending"
+ *   msc       USB storage switch: `msc` shows the state ("msc on" / "msc off"), `msc toggle`
  *             flips it, `msc on|off` sets it; the new state is saved to the settings record and
- *             survives a reboot. "/msc failed" when the write-back cache cannot be flushed or the
+ *             survives a reboot. "msc failed" when the write-back cache cannot be flushed or the
  *             settings save fails (state unchanged). The host is re-enumerated with CDC only when
  *             off (usb_app.c; the CDC endpoint is unchanged). A slow save
- *             replies "/msc pending". Also supports status and explicit sync.
+ *             replies "msc pending". Also supports status and explicit sync.
  *   rgb       LED panel test: "rgb <r> <g> <b>" (0..255 decimal or 0x00..0xFF; or
  *             red|green|blue|white) sets the whole panel, "rgb off" clears it,
  *             "rgb test" runs the self-test (roles, then the chain walk). Replies
- *             "/rgb r=<r> g=<g> b=<b>", "/rgb off" or "/rgb test"; rgb level [n] reads or sets brightness.
+ *             "rgb r=<r> g=<g> b=<b>", "rgb off" or "rgb test". See help usb for
+ *             animations, brightness and the reader status overlay.
  *   tag       status, start <type> <record> or stop. See help tag. The Mode path reads a FILE record.
  *             Only idle boards with ejected or disabled MSC may start. No save operation.
  *   stats     the counters (M3-S7c, rf_stats.h; docs/m3-design.md §15.17 D-S7c.2): one RF_OP_STATS on
  *             RF_SRC_CDC lends s_stats_buf to core0, which copies its own counters (dispatcher, flash,
- *             store, sniffer); then one line per group, "/stats <group> <key>=<dec> ...", core0's groups
- *             first (or "/stats c0 none" if the op was refused / aborted), core1's read at print time,
- *             rf_hook_stats_more's (M3-S7b: stacks), and "/stats end". A line is written only when it fits
+ *             store, sniffer); then one line per group, "stats <group> <key>=<dec> ...", core0's groups
+ *             first (or "stats c0 none" if the op was refused / aborted), core1's read at print time,
+ *             rf_hook_stats_more's (M3-S7b: stacks), and "stats end". A line is written only when it fits
  *             the TX ring whole (rf_stats_fmt_max <= free space): the printer waits for tx_pump instead of
  *             dropping; while a dump runs, every other writer leaves RF_STATS_LINE_MAX free (as for
- *             sniff, D-S6.19) and the console reads no further host bytes. "/stats busy": mailbox full.
+ *             sniff, D-S6.19) and the console reads no further host bytes. "stats busy": mailbox full.
  *             A DTR edge abandons the dump (an answer still owed by core0 is consumed silently).
  *             A group name selects one line plus the end marker. Core1 groups
  *             can be queried without waiting for a core0 snapshot.
@@ -110,6 +111,7 @@
 #include "rf_stats.h"
 #include "rf_status.h"
 #include "rf_ratio.h"
+#include "rf2040_version.h"
 #include "rf2040_carrier.h"   /* RF_CARRIER_NAME (info) */
 #include "hal/rf_leds.h"
 #include "hal/rf_clock.h"
@@ -151,6 +153,19 @@ static uint32_t s_tag_started;
 #define CDC_TAG_ROOM 80u
 static bool s_console;                     /* no valid frame since the last line-state change */
 static char s_line[CDC_LINE_MAX];
+#define HISTORY_SIZE 5u
+static char s_history[HISTORY_SIZE][CDC_LINE_MAX], s_draft[CDC_LINE_MAX];
+static unsigned s_history_next, s_history_count, s_history_depth;
+static enum { ESC_NONE, ESC_START, ESC_ARROW } s_escape;
+
+static void history_clear(void)
+{
+    memset(s_line, 0, sizeof s_line);
+    memset(s_history, 0, sizeof s_history);
+    memset(s_draft, 0, sizeof s_draft);
+    s_history_next = s_history_count = s_history_depth = 0;
+    s_escape = ESC_NONE;
+}
 static uint32_t s_line_n;                  /* includes overflow so BS can undo it */
 static bool s_bad_line;                    /* a control character cannot splice a command */
 static bool s_after_cr;                    /* swallow the LF of CRLF, even across USB reads */
@@ -164,6 +179,7 @@ static uint16_t s_last_rx_ms;
 static bool s_log;                         /* /log mirror requested */
 static bool s_log_bol;
 static bool s_dtr;
+static enum { TOUCH_IDLE, TOUCH_1200, TOUCH_PENDING } s_touch;
 #if RF2040_ARCADE
 static bool binary_only; /* game opened a data link without raising DTR */
 #endif
@@ -183,17 +199,12 @@ static bool s_skip_escape;
 static uint16_t s_sniff_seq;               /* RF_OP_SNIFF_FETCH outstanding, 0 none */
 static bool s_sniff_drop;                  /* closed port: release the buffer without a reply */
 static uint8_t s_sniff_buf[CDC_SNIFF_MAX];
-/* one record line: "/sniff " + 8 + 1 + 2 + 1 + 2 + 1 + 5 + 1 + 2 x 256 data + 1 + 2 x 32 parity + "\r\n" */
+/* one record line: "sniff " + 8 + 1 + 2 + 1 + 2 + 1 + 5 + 1 + 2 x 256 data + 1 + 2 x 32 parity + "\r\n" */
 #define CDC_SNIFF_LINE (7u + 21u + 2u * (CDC_SNIFF_MAX + CDC_SNIFF_MAX / 8u) + 4u)
 static char s_sniff_line[CDC_SNIFF_LINE] CDC_BUFFER;   /* also the /stats line buffer (never both at once: see feed) */
-/* Worst-case text of one fetch (CDC_SNIFF_MAX record bytes; D-S6.19). A record of b bytes (8 header +
- * nb data + np parity) prints 24 + digits(nbits) characters, plus 2 + 2 nb + 2 np when nb != 0:
- *   nb = 0:  b = 8, 25 characters (nbits "0");
- *   nb != 0: 2 b + 10 + digits(nbits), and 10 + digits <= 9 b / 8: nb = 1 has b = 10 and 1 digit;
- *            nb = 2..12 has b >= 11 and <= 2 digits; nb >= 13 has b >= 23 and <= 4 digits.
- * So every record prints <= 25 b / 8 characters (a cut TRUNC record too: it is such a record), and a
- * fetch <= 25 CDC_SNIFF_MAX / 8 = 800 B, the header-only case exactly. */
-#define CDC_SNIFF_OUT (25u * CDC_SNIFF_MAX / RF_SNIFF_HDR_BYTES)
+/* The densest fetch contains only 8-byte headers, each producing a
+ * 24-byte line. With data and parity the ratio stays at or below 3:1. */
+#define CDC_SNIFF_OUT (24u * CDC_SNIFF_MAX / RF_SNIFF_HDR_BYTES)
 _Static_assert(CDC_SNIFF_OUT + 2u <= CDC_TX, "one /sniff answer plus log newline fits the TX ring");
 
 /* /stats (M3-S7c): the dump runs as WAIT (RF_OP_STATS outstanding) -> PRINT (one group per line, as room
@@ -213,8 +224,9 @@ _Static_assert(RF_STATS_LINE_MAX + 2u <= CDC_TX, "a /stats line plus log newline
 
 #if RF2040_READER_CMD
 /* `reader ...` (docs/reader-console.md §1.1): s_rd is lent to core0 while s_rd_seq != 0 (never touched by
- * core1 then); zeroed at the parse and again after the last step (the MIFARE key is not kept). */
+ * core1 then); zeroed at the parse and again after the last step (the text history is separate). */
 static reader_job_t s_rd;
+static bool s_rd_lights = true;
 static bool s_rd_run;                      /* a command runs: steps owed or outstanding */
 static bool s_rd_can_stop, s_rd_cancel;    /* core1 state only: never inspect a lent job */
 /* Core1 alone owns watch state. The previous answer shares the /sniff
@@ -394,9 +406,11 @@ void usb_cdc_init(void)
     s_bad_header = GUARD_NONE;
     s_pn_postamble = false;
     s_line_n = 0u;
+    history_clear();
     s_log = false;
     s_log_bol = true;
     s_dtr = false;
+    s_touch = TOUCH_IDLE;
 #if RF2040_AIME_CMD
     aime_rx_init(&s_aime.rx);
     s_aime_locked = false;
@@ -438,23 +452,13 @@ bool usb_cdc_tx_idle(void)
            !usbd_edpt_busy(0u, USB_EP_CDC_IN);
 }
 
-static void reboot(bool bootsel, bool native)
+static bool reboot_ready(void)
 {
-    if (usb_msc_pending() || !usb_msc_sync(USB_MSC_SYNC_TICKS)) {
-        out_s(native ? "/err\r\n" : "err save\r\n");
-        return;
-    }
-    if (!tud_cdc_connected()) return;
-    usb_msc_rebooting(true);  /* tud_task must not accept a new write after the final sync */
-    if (native) out_s(bootsel ? "/bootsel\r\n" : "/reboot\r\n");
-    else out_s(bootsel ? "ok boot\r\n" : "ok reset\r\n");
-    /* Wait for the final IN completion, bounded if the host stops polling. */
-    for (uint32_t i = 0; i < 20u; i++) {
-        tx_pump();
-        tud_task();
-        (void)rf_core1_wait((bool (*)(void *))0, (void *)0, 1u);
-        if (usb_cdc_tx_idle()) break;
-    }
+    return !usb_msc_pending() && usb_msc_sync(USB_MSC_SYNC_TICKS);
+}
+
+static void reset_device(bool bootsel)
+{
 #if defined(RF_FIRMWARE)
     if (bootsel) reset_usb_boot(0u, 0u);
     watchdog_reboot(0u, 0u, 10u);
@@ -463,6 +467,26 @@ static void reboot(bool bootsel, bool native)
     usb_cdc_host_reboot(bootsel);
     usb_msc_rebooting(false);
 #endif
+}
+
+static void reboot(bool bootsel, bool native)
+{
+    if (!reboot_ready()) {
+        out_s(native ? "err\r\n" : "err save\r\n");
+        return;
+    }
+    if (!tud_cdc_connected()) return;
+    usb_msc_rebooting(true);  /* tud_task must not accept a new write after the final sync */
+    if (native) out_s(bootsel ? "bootsel\r\n" : "reboot\r\n");
+    else out_s(bootsel ? "ok boot\r\n" : "ok reset\r\n");
+    /* Wait for the final IN completion, bounded if the host stops polling. */
+    for (uint32_t i = 0; i < 20u; i++) {
+        tx_pump();
+        tud_task();
+        (void)rf_core1_wait((bool (*)(void *))0, (void *)0, 1u);
+        if (usb_cdc_tx_idle()) break;
+    }
+    reset_device(bootsel);
 }
 
 static const char s_help[] =
@@ -503,11 +527,11 @@ static const char s_help[] =
     "  msc        storage\r\n"
     "  reboot     restart\r\n"
     "  bootsel    USB bootloader\r\n"
-    "Tab completes words or lists choices.\r\n"
+    "Tab completes. Up/Down recall 5 lines.\r\n"
     "ok\r\n";
 
 static const char s_help_stats[] =
-    "  stats           all counters, ends with /stats end\r\n"
+    "  stats           all counters, ends with stats end\r\n"
     "  stats <group>   one group, same end marker\r\n"
     "  RF: reader tag tagrssi sniff sdec\r\n"
     "  Runtime: sys disp core1 stack park log\r\n"
@@ -525,22 +549,29 @@ static const char s_help_stats[] =
 
 static const char s_help_usb[] =
     "  log [on|off|status]  default toggle\r\n"
-    "  rgb <r> <g> <b>           0..255 or 0x00..0xFF\r\n"
+    "  rgb <r> <g> <b> | #RRGGBB | 0xRRGGBB\r\n"
     "  rgb red|green|blue|white|off|test\r\n"
-    "  rgb level [0..255]  live brightness\r\n"
+    "  rgb breathe|chase|wave [colour or r g b]\r\n"
+    "  rgb save  restore on boot\r\n"
+    "  rgb cycle|rainbow\r\n"
+#if RF2040_READER_CMD
+    "  rgb reader [on|off]\r\n"
+#endif
+    "  rgb speed [0..255]  % (0 pause, 100 normal)\r\n"
+    "  rgb level [0..255]  brightness\r\n"
 #if RF2040_CARRIER_V1_0_0
-    "  rgb budget [0..60|default|override 61..144] mA\r\n"
+    "  rgb budget [0..100|default|override 101..144] mA\r\n"
     "  rgb hold [on|off]  defer during RF\r\n"
     "  rgb stress [data|load|off] 15s\r\n"
 #endif
-    "  msc [status]              storage and cache\r\n"
-    "  msc sync                  flush the device cache\r\n"
-    "  msc on|off|toggle         persist and reconnect USB\r\n"
-    "  format                    erase the ejected volume\r\n"
-    "  format status             last result\r\n"
-    "  tag [status]              mode, record and state\r\n"
-    "  tag start <type> <n>      see help tag for files and sizes\r\n"
-    "  tag stop                  stop without saving\r\n"
+    "  msc [status]  storage and cache\r\n"
+    "  msc sync  flush the device cache\r\n"
+    "  msc on|off|toggle  persist and reconnect USB\r\n"
+    "  format  erase the ejected volume\r\n"
+    "  format status  last result\r\n"
+    "  tag [status]  mode, record and state\r\n"
+    "  tag start <type> <n>  see help tag for files and sizes\r\n"
+    "  tag stop  stop without saving\r\n"
     "  Eject on the host before switching, formatting or rebooting.\r\n"
     "ok\r\n";
 
@@ -550,6 +581,7 @@ static const char s_help_reader[] =
     "  reader stop                Ctrl-C\r\n"
     "  reader poll [a|f|b|v]\r\n"
     "  reader watch [a|f|b|v]     repeat\r\n"
+    "  RGB: white waiting, blue card, red error\r\n"
     "  reader fpoll <SC>\r\n"
     "  reader fblk <0-13>|0x<hex>\r\n"
     "  reader fread <svc> <first> [<n> [<SC>]]  1-6 blocks\r\n"
@@ -601,7 +633,7 @@ static void cmd_info(void)
     rf_status_get(&status);
     out_s("ok fw=rf2040-m3-r");
     out_dec(RF_SYS_PER_FC);
-    out_s(" mode=");
+    out_s(" version=" RF2040_FW_VERSION " mode=");
     out_s(mode_name(status.c0_state));
     /* FeLeeCa keys= lists built-in card format keys, not user-supplied reader keys. */
     out_s(" keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime="
@@ -624,7 +656,7 @@ static void cmd_info(void)
  * They remain available during RF work. The carrier is never auto-detected. */
 static void cmd_board(void)
 {
-    out_s("/board carrier=" RF_CARRIER_NAME " module=");
+    out_s("board carrier=" RF_CARRIER_NAME " module=");
     out_s(rf_board.name);
     out_s(" source=");
     out_s(rf_board_src == RF_BOARD_SRC_FORCED ? "forced" :
@@ -649,7 +681,7 @@ static void cmd_board(void)
 /* Do not run the frequency counter or touch the RF metronome on demand. */
 static void cmd_clock(void)
 {
-    out_s("/clock ratio="); out_dec(RF_SYS_PER_FC);
+    out_s("clock ratio="); out_dec(RF_SYS_PER_FC);
     out_s(" sys_hz="); out_dec(rf_core1_boot_args.sys_hz);
     out_s(" peri_hz="); out_dec(rf_core1_boot_args.peri_hz);
     out_s(" tick_fc="); out_dec(RF_MET_CHECK_NFC);
@@ -665,7 +697,7 @@ static void cmd_status(void)
     rf_status_slot_t status;
     rf_status_get(&status);
     const rf_transport_t t = hl_transport(host_link_lock());
-    out_s("/status mode="); out_s(mode_name(status.c0_state));
+    out_s("status mode="); out_s(mode_name(status.c0_state));
     out_s(" lock="); out_s(t == RF_TRANSPORT_I2C ? "i2c" : t == RF_TRANSPORT_UART ? "uart" : "none");
     out_s(" pers="); out_dec(status.pers);
     out_s(" nfc=0x"); out_hex(rf_status_nfc_read(&status), 4u);
@@ -683,9 +715,9 @@ static bool cmd_log(const char *args)
     else if (strcmp(args, "status")) return false;
     if (i2c_locked()) {
         s_log = false;
-        out_s("/log off i2c\r\n");
+        out_s("log off i2c\r\n");
     } else {
-        out_s(s_log ? "/log on\r\n" : "/log off\r\n");
+        out_s(s_log ? "log on\r\n" : "log off\r\n");
     }
     return true;
 }
@@ -694,10 +726,10 @@ static void cmd_set(void)
 {
     const rf_settings_t *st = rf_core1_boot_args.settings;
     if (st == (const rf_settings_t *)0) {
-        out_s("/set none\r\n");
+        out_s("set none\r\n");
         return;
     }
-    out_s("/set transport=0x"); out_hex(st->transport, 2u);
+    out_s("set transport=0x"); out_hex(st->transport, 2u);
     out_s(" uart_baud="); out_dec(st->uart_baud);
     out_s(" diag="); out_dec(st->diag);
     out_s(" led_level="); out_dec(st->led_level);
@@ -712,12 +744,12 @@ static void cmd_set(void)
 static bool cmd_msc(const char *args)
 {
     if (*args == '\0') {
-        out_s(usb_msc_pending() ? "/msc pending\r\n" :
-              usb_desc_msc_enabled() ? "/msc on\r\n" : "/msc off\r\n");
+        out_s(usb_msc_pending() ? "msc pending\r\n" :
+              usb_desc_msc_enabled() ? "msc on\r\n" : "msc off\r\n");
         return true;
     }
     if (!strcmp(args, "status")) {
-        out_s("/msc enabled="); out_dec(usb_desc_msc_enabled());
+        out_s("msc enabled="); out_dec(usb_desc_msc_enabled());
         out_s(" storage_ready="); out_dec(rf_core1_storage_ready());
         out_s(" ejected="); out_dec(usb_msc_ejected());
         out_s(" dirty="); out_dec(usb_msc_dirty());
@@ -726,8 +758,8 @@ static bool cmd_msc(const char *args)
         return true;
     }
     if (!strcmp(args, "sync")) {
-        out_s(usb_msc_pending() ? "/msc pending\r\n" :
-              usb_msc_sync(USB_MSC_SYNC_TICKS) ? "/msc synced\r\n" : "/msc failed\r\n");
+        out_s(usb_msc_pending() ? "msc pending\r\n" :
+              usb_msc_sync(USB_MSC_SYNC_TICKS) ? "msc synced\r\n" : "msc failed\r\n");
         return true;
     }
     bool on;
@@ -736,9 +768,9 @@ static bool cmd_msc(const char *args)
     else if (!strcmp(args, "off")) on = false;
     else return false;
     const int r = usb_msc_switch(on);
-    if (r == USB_MSC_SWITCH_PENDING) out_s("/msc pending\r\n");
-    else if (r == 2) out_s("/msc failed\r\n");
-    else out_s(on ? "/msc on\r\n" : "/msc off\r\n");
+    if (r == USB_MSC_SWITCH_PENDING) out_s("msc pending\r\n");
+    else if (r == 2) out_s("msc failed\r\n");
+    else out_s(on ? "msc on\r\n" : "msc off\r\n");
     return true;
 }
 
@@ -808,7 +840,7 @@ static bool cmd_tag(const char *args)
     const bool active = status.c0_state == RF_C0_TAG && !target;
     const bool busy = target || rf_status_busy_derive(&status) || !rm_idle(m) || m->lent_win.seq;
     if (!*args || !strcmp(args, "status")) {
-        out_s("/tag mode=0x"); out_hex(prev, 4u);
+        out_s("tag mode=0x"); out_hex(prev, 4u);
         out_s(" record="); out_dec(addr);
         out_s(" active="); out_dec(active);
         out_s(" busy="); out_dec(busy);
@@ -842,13 +874,13 @@ static bool cmd_tag(const char *args)
     const bool file = tag_type(prev) && !m->sniff;
     if (busy || hl_transport(host_link_lock()) != RF_TRANSPORT_NONE ||
         (mode ? (!idle || prev || addr) : (!file || (!idle && !active)))) {
-        out_s("/tag busy\r\n");
+        out_s("tag busy\r\n");
     } else if (mode && (!rf_core1_storage_ready() || usb_msc_pending())) {
-        out_s("/tag busy\r\n");
+        out_s("tag busy\r\n");
     } else if (mode && (usb_msc_dirty() || (usb_desc_msc_enabled() && tud_mounted() && !usb_msc_ejected()))) {
-        out_s("/tag eject\r\n");
+        out_s("tag eject\r\n");
     } else if (!rm_try_mode(m, prev, addr, mode, record)) {
-        out_s("/tag busy\r\n");
+        out_s("tag busy\r\n");
     } else {
         s_tag_mode = mode;
         s_tag_record = record;
@@ -877,12 +909,12 @@ static void tag_pump(void)
     if (pending && usb_now_ms() - s_tag_started < 2500u) return;
     if (!reserve_reply(CDC_TAG_ROOM - 2u)) return;
     s_tag_wait = false;
-    if (pending) out_s("/tag pending\r\n");
+    if (pending) out_s("tag pending\r\n");
     else if (!match || (s_tag_mode && (!m->session || m->sess_seq != m->console_seq)))
-        out_s("/tag failed\r\n");
-    else if (!s_tag_mode) out_s("/tag stopped\r\n");
+        out_s("tag failed\r\n");
+    else if (!s_tag_mode) out_s("tag stopped\r\n");
     else {
-        out_s("/tag started type="); out_s(tag_type(s_tag_mode)); out_s(" record=");
+        out_s("tag started type="); out_s(tag_type(s_tag_mode)); out_s(" record=");
         out_dec(s_tag_record);
         out_s("\r\n");
     }
@@ -898,7 +930,7 @@ static void cmd_sniff(void)
     rq.a[1] = rq.a[2] = 0u;
     rq.p = s_sniff_buf;
     if (rf_mb_req_push(RF_LANE_REQ, &rq)) s_sniff_seq = rq.seq;
-    else out_s("/sniff busy\r\n");
+    else out_s("sniff busy\r\n");
 }
 
 static bool stats_group(uint8_t part, uint32_t i, rf_stats_vals_t *v)
@@ -946,7 +978,7 @@ static bool cmd_stats(const char *name)
         s_stats_ph = ST_WAIT;
         s_stats_drop = false;
     } else {
-        out_s("/stats busy\r\n");
+        out_s("stats busy\r\n");
     }
     return true;
 }
@@ -959,14 +991,14 @@ static void stats_pump(void)
         rf_stats_vals_t v;
         bool got = false;
         if (s_stats_part == SP_END) {
-            static const char end[] = "/stats end\r\n";
+            static const char end[] = "stats end\r\n";
             if (tx_space() < sizeof end - 1u) return;
             (void)tx_put_own((const uint8_t *)end, sizeof end - 1u);
             s_stats_ph = ST_IDLE;
             return;
         }
         if (s_stats_part == SP_C0 && !s_stats_c0) {
-            static const char none[] = "/stats c0 none\r\n";
+            static const char none[] = "stats c0 none\r\n";
             if (tx_space() < sizeof none - 1u) return;
             (void)tx_put_own((const uint8_t *)none, sizeof none - 1u);
         } else {
@@ -992,6 +1024,38 @@ static void stats_pump(void)
 #if RF2040_READER_CMD
 /* ---------------------------------------------------------------- reader (docs/reader-console.md §1.1) */
 static void rd_wipe(void) { s_watch = false; memset(&s_rd, 0, sizeof s_rd); }   /* the MIFARE key with it */
+
+static bool rd_card_command(void)
+{
+    switch (s_rd.cmd) {
+    case RDC_POLL: case RDC_FPOLL: case RDC_FBLK: case RDC_FREAD: case RDC_FSYS:
+    case RDC_UPAGE: case RDC_UDUMP: case RDC_UINFO: case RDC_MBLK:
+    case RDC_VINV: case RDC_VINFO: case RDC_VBLK: case RDC_VDUMP:
+        return true;
+    default: return false;
+    }
+}
+
+/* RF_RC_OK means the step ran. Its last CRLF line carries the actual
+ * result, including errors after partial data (e.g. an inventory). */
+static void rd_lights(bool ok)
+{
+    if (!s_rd_lights || (ok && !s_rd.done)) return;
+    if (!rd_card_command() && s_rd.cmd != RDC_OPEN && s_rd.cmd != RDC_CLOSE) return;
+    const char *b = s_rd.out;
+    unsigned n = s_rd.out_len;
+    if (!ok || n < 4u || n > READER_OUT_MAX) {
+        rf_leds_reader(RF_LED_ERROR);
+        return;
+    }
+    n -= 2u;
+    unsigned start = n;
+    while (start && b[start - 1u] != '\n') start--;
+    if (n - start < 2u || memcmp(b + start, "ok", 2u)) rf_leds_reader(RF_LED_ERROR);
+    else if (s_rd.cmd == RDC_OPEN || s_rd.cmd == RDC_CLOSE) rf_leds_reader(RF_LED_RESTORE);
+    else if ((s_rd.cmd == RDC_POLL || s_rd.cmd == RDC_VINV) && !start) rf_leds_reader(RF_LED_SCANNING);
+    else rf_leds_reader(RF_LED_CARD);
+}
 
 /* §3 emulation restart: the settings' boot auto-start when no host link is locked (rf_core1.c checks
  * boot_mode and the boot sequence) */
@@ -1037,6 +1101,7 @@ static void rd_pump(void)
         if (!reserve_reply(n)) return;
         (void)tx_put_own((const uint8_t *)e, n);
         s_rd_run = s_rd_cancel = false;
+        rf_leds_reader(RF_LED_RESTORE);
         rd_wipe();
         return;
     }
@@ -1051,6 +1116,7 @@ static void rd_pump(void)
             s_rd_run = false;
             rd_wipe();
             (void)reserve_reply(0u);
+            if (s_rd_lights) rf_leds_reader(RF_LED_ERROR);
             out_s(t == RF_TRANSPORT_I2C ? "err busy owner=i2c\r\n" : "err busy owner=uart\r\n");
             return;
         }
@@ -1117,6 +1183,7 @@ static void rd_answer(const rf_rsp_t *rs)
     const bool last = !ok || s_rd.done != 0u;
     const bool emu = ok && s_rd.done != 0u && s_rd.cmd == (uint8_t)RDC_CLOSE && s_rd.owner_ok && rd_restart();
     if (s_rd_run) {
+        rd_lights(ok);
         (void)reserve_reply(0u);                /* tx_room left CDC_RD_ROOM for it */
         if (s_watch) {
             if (ok && s_rd_open && s_rd.out_len > 2u && s_rd.out_len <= READER_OUT_MAX) {
@@ -1162,6 +1229,7 @@ static void rd_closed(const rf_rsp_t *rs)
  * restart (the binary host owns the RF front end now; docs/reader-console.md §9) */
 static void rd_lock_close(void)
 {
+    rf_leds_reader(RF_LED_RESTORE);
     if (!s_rd_open) return;
     s_rd_close = true;
     rd_pump();
@@ -1175,9 +1243,11 @@ static void cmd_reader(const char *words)
     if (reader_cmd_parse(words, &s_rd, reply, sizeof reply) != READER_PARSE_JOB) {
         rd_wipe();
         reply[sizeof reply - 1u] = '\0';
+        if (s_rd_lights) rf_leds_reader(reply[0] == 'e' ? RF_LED_ERROR : RF_LED_RESTORE);
         out_s(reply);
         return;
     }
+    if (s_rd_lights && rd_card_command()) rf_leds_reader(RF_LED_SCANNING);
     s_watch = s_rd.watch != 0u;
     s_watch_len = 0u;
     s_rd_can_stop = s_watch || s_rd.cmd == RDC_FSCAN || s_rd.cmd == RDC_UDUMP || s_rd.cmd == RDC_VDUMP ||
@@ -1200,7 +1270,7 @@ static void words_squeeze(char *w)
     *d = '\0';
 }
 
-/* /rgb: three byte values (decimal or 0x hex) or one of off/test/red/green/blue/white. */
+/* Decimal or 0x hex channel values for static colours and animations. */
 static bool rgb_byte(const char *s, size_t n, uint8_t *out)
 {
     if (n == 0u) return false;
@@ -1225,6 +1295,21 @@ static bool rgb_byte(const char *s, size_t n, uint8_t *out)
     return true;
 }
 
+static bool rgb_hex(const char *s, size_t n, uint8_t *r, uint8_t *g, uint8_t *b)
+{
+    if (n == 7u && *s == '#') s++;
+    else if (n == 8u && s[0] == '0' && (s[1] == 'x' || s[1] == 'X')) s += 2;
+    else if (n != 6u) return false;
+    char pair[] = "0x00";
+    uint8_t *channels[] = { r, g, b };
+    for (unsigned i = 0; i < 3; i++) {
+        pair[2] = *s++;
+        pair[3] = *s++;
+        if (!rgb_byte(pair, 4u, channels[i])) return false;
+    }
+    return true;
+}
+
 static bool rgb_word(const char **pp, const char **w, size_t *n)
 {
     const char *p = *pp;
@@ -1240,7 +1325,7 @@ static bool rgb_word(const char **pp, const char **w, size_t *n)
 
 static void rgb_reply(uint8_t r, uint8_t g, uint8_t b)
 {
-    out_s("/rgb r=");
+    out_s("rgb r=");
     out_dec(r);
     out_s(" g=");
     out_dec(g);
@@ -1255,6 +1340,17 @@ static bool cmd_rgb(const char *args)
     const char *rest = args, *w1;
     size_t n1;
     if (!rgb_word(&rest, &w1, &n1)) return false;
+#if RF2040_READER_CMD
+    if (n1 == 6u && !strncmp(w1, "reader", 6u)) {
+        if (!strcmp(rest, "on")) s_rd_lights = true;
+        else if (!strcmp(rest, "off")) {
+            s_rd_lights = false;
+            rf_leds_reader(RF_LED_RESTORE);
+        } else if (*rest) return false;
+        out_s(s_rd_lights ? "rgb reader=on\r\n" : "rgb reader=off\r\n");
+        return true;
+    }
+#endif
 #if RF2040_CARRIER_V1_0_0
     if (n1 == 6u && !strncmp(w1, "stress", 6u)) {
         if (!strcmp(rest, "data")) rf_leds_stress(RF_STRESS_DATA);
@@ -1262,7 +1358,7 @@ static bool cmd_rgb(const char *args)
         else if (!strcmp(rest, "off")) rf_leds_stress(RF_STRESS_OFF);
         else if (*rest) return false;
         const rf_led_stress_t mode = rf_leds_stress_mode();
-        out_s("/rgb stress=");
+        out_s("rgb stress=");
         out_s(mode == RF_STRESS_DATA ? "data" : mode == RF_STRESS_LOAD ? "load" : "off");
         out_s(" frames="); out_dec(rf_leds_frames()); out_s("\r\n");
         return true;
@@ -1271,7 +1367,7 @@ static bool cmd_rgb(const char *args)
         if (!strcmp(rest, "off")) rf_leds_set_hold_enabled(false);
         else if (!strcmp(rest, "on")) rf_leds_set_hold_enabled(true);
         else if (*rest) return false;
-        out_s(rf_leds_hold_enabled() ? "/rgb hold=on\r\n" : "/rgb hold=off\r\n");
+        out_s(rf_leds_hold_enabled() ? "rgb hold=on\r\n" : "rgb hold=off\r\n");
         return true;
     }
     if (n1 == 6u && !strncmp(w1, "budget", 6u)) {
@@ -1285,54 +1381,76 @@ static bool cmd_rgb(const char *args)
             if (!rf_leds_set_budget_ma(ma)) return false;
         }
         const uint8_t ma = rf_leds_budget_ma();
-        out_s("/rgb budget_ma="); out_dec(ma);
+        out_s("rgb budget_ma="); out_dec(ma);
         if (ma > RF_RGB_BUDGET_MA) out_s(" override");
         if (ma > 100u) out_s(" tricolour-unlocked");
         out_s("\r\n");
         return true;
     }
 #endif
+    if (n1 == 5u && !strncmp(w1, "speed", 5u)) {
+        if (*rest) {
+            uint8_t speed;
+            if (!rgb_byte(rest, strlen(rest), &speed)) return false;
+            rf_leds_set_speed(speed);
+        }
+        out_s("rgb speed="); out_dec(rf_leds_speed()); out_s("\r\n");
+        return true;
+    }
     if (n1 == 5u && !strncmp(w1, "level", 5u)) {
         if (*rest) {
             uint8_t level;
             if (!rgb_byte(rest, strlen(rest), &level)) return false;
             rf_leds_brightness(level);
         }
-        out_s("/rgb level="); out_dec(rf_leds_level()); out_s("\r\n");
+        out_s("rgb level="); out_dec(rf_leds_level()); out_s("\r\n");
         return true;
     }
-    if (*rest != '\0') {
-        uint8_t r, g, b;
-        const char *w2, *w3;
-        size_t n2, n3;
-        if (!rgb_byte(w1, n1, &r) || !rgb_word(&rest, &w2, &n2) || !rgb_byte(w2, n2, &g) ||
-            !rgb_word(&rest, &w3, &n3) || !rgb_byte(w3, n3, &b) || *rest != '\0') {
-            return false;
-        }
+    if (!strcmp(args, "save")) {
+        const usb_rgb_result_t result = usb_rgb_save();
+        out_s(result == USB_RGB_SAVED ? "rgb saved\r\n" : result == USB_RGB_PENDING ? "rgb pending\r\n" :
+              result == USB_RGB_BUSY ? "err busy\r\n" : "err save\r\n");
+        return true;
+    }
+    if (!strcmp(args, "off")) {
+        rf_leds_panel(0u, 0u, 0u);
+        out_s("rgb off\r\n");
+        return true;
+    }
+    if (!strcmp(args, "test")) {
+        rf_leds_selftest_start();
+        out_s("rgb test\r\n");
+        return true;
+    }
+    rf_led_effect_t effect = RF_LED_STATIC;
+    if (!strcmp(args, "cycle")) effect = RF_LED_CYCLE;
+    else if (!strcmp(args, "rainbow")) effect = RF_LED_RAINBOW;
+    else if (n1 == 7u && !strncmp(w1, "breathe", 7u)) effect = RF_LED_BREATHE;
+    else if (n1 == 5u && !strncmp(w1, "chase", 5u)) effect = RF_LED_CHASE;
+    else if (n1 == 4u && !strncmp(w1, "wave", 4u)) effect = RF_LED_WAVE;
+
+    uint8_t r = 0u, g = 0u, b = 0u;
+    if (effect && !*rest) r = g = b = 255u;
+    else {
+        if (effect && !rgb_word(&rest, &w1, &n1)) return false;
+        if (*rest) {
+            const char *w2, *w3;
+            size_t n2, n3;
+            if (!rgb_byte(w1, n1, &r) || !rgb_word(&rest, &w2, &n2) || !rgb_byte(w2, n2, &g) ||
+                !rgb_word(&rest, &w3, &n3) || !rgb_byte(w3, n3, &b) || *rest) return false;
+        } else if (n1 == 3u && !strncmp(w1, "red", 3u)) r = 255u;
+        else if (n1 == 5u && !strncmp(w1, "green", 5u)) g = 255u;
+        else if (n1 == 4u && !strncmp(w1, "blue", 4u)) b = 255u;
+        else if (n1 == 5u && !strncmp(w1, "white", 5u)) r = g = b = 255u;
+        else if (!rgb_hex(w1, n1, &r, &g, &b)) return false;
+    }
+    if (effect) {
+        rf_leds_effect(effect, r, g, b);
+        out_s("rgb "); out_s(args); out_s("\r\n");
+    } else {
         rf_leds_panel(r, g, b);
         rgb_reply(r, g, b);
-        return true;
     }
-    if (n1 == 3u && !strncmp(w1, "off", 3u)) {
-        rf_leds_panel(0u, 0u, 0u);
-        out_s("/rgb off\r\n");
-        return true;
-    }
-    if (n1 == 4u && !strncmp(w1, "test", 4u)) {
-        rf_leds_selftest_start();
-        out_s("/rgb test\r\n");
-        return true;
-    }
-    uint8_t r = 0u, g = 0u, b = 0u;
-    bool named = true;
-    if (n1 == 3u && !strncmp(w1, "red", 3u)) r = 255u;
-    else if (n1 == 5u && !strncmp(w1, "green", 5u)) g = 255u;
-    else if (n1 == 4u && !strncmp(w1, "blue", 4u)) b = 255u;
-    else if (n1 == 5u && !strncmp(w1, "white", 5u)) r = g = b = 255u;
-    else named = false;
-    if (!named) return false;
-    rf_leds_panel(r, g, b);
-    rgb_reply(r, g, b);
     return true;
 }
 
@@ -1361,10 +1479,14 @@ static bool exec_line(void)
     if (blank) return true;
     S.lines++;
     if (overflow || s_bad_line) {
-        out_s(slash ? "/err\r\n" : overflow ? "err len\r\n" : "err unsupported\r\n");
+        out_s(slash ? "err\r\n" : overflow ? "err len\r\n" : "err unsupported\r\n");
         S.errs++;
         return true;
     }
+    /* Keep the original spelling before splitting words in place. */
+    memcpy(s_history[s_history_next], s_line, s_line_n + 1u);
+    s_history_next = (s_history_next + 1u) % HISTORY_SIZE;
+    if (s_history_count < HISTORY_SIZE) s_history_count++;
     char *args = cmd;
     while (*args && *args != ' ') args++;
     if (*args) *args++ = '\0';
@@ -1402,7 +1524,7 @@ static bool exec_line(void)
             game_player = RF2040_ICCA_PLAYER;
             game_nodes = RF2040_ICCA_NODES;
         } else if (*args) goto unsupported;
-        out_s("/arcade aime taiko icca=1."); out_dec(game_minor);
+        out_s("arcade aime taiko icca=1."); out_dec(game_minor);
         out_s(" nodes="); out_dec(game_nodes);
         out_s(" player="); out_dec(game_player); out_s("\r\n");
 #endif
@@ -1419,9 +1541,9 @@ static bool exec_line(void)
     } else if (!strcmp(cmd, "format")) {
         if (*args && strcmp(args, "status")) goto unsupported;
         const usb_format_result_t r = *args ? usb_msc_format_status() : usb_msc_format();
-        out_s(r == USB_FORMAT_OK ? "/format ok\r\n" : r == USB_FORMAT_REFUSED ? "/format refused\r\n" :
-              r == USB_FORMAT_PENDING ? "/format pending\r\n" : r == USB_FORMAT_NONE ? "/format none\r\n" :
-              "/format failed\r\n");
+        out_s(r == USB_FORMAT_OK ? "format ok\r\n" : r == USB_FORMAT_REFUSED ? "format refused\r\n" :
+              r == USB_FORMAT_PENDING ? "format pending\r\n" : r == USB_FORMAT_NONE ? "format none\r\n" :
+              "format failed\r\n");
     } else if (*args) {
         goto unsupported;
     } else if (!strcmp(cmd, "board")) {
@@ -1435,7 +1557,7 @@ static bool exec_line(void)
     } else if (!strcmp(cmd, "bootsel") || !strcmp(cmd, "reboot")) {
         reboot(cmd[0] == 'b', true);
     } else if (!strcmp(cmd, "ver")) {
-        out_s("/ver rf2040 m3 ");
+        out_s("ver rf2040 m3 ");
         out_hex(USB_DESC_VID, 4u);
         out_s(":");
         out_hex(USB_DESC_PID, 4u);
@@ -1448,7 +1570,7 @@ static bool exec_line(void)
 unsupported:
         S.cmds--;
         S.errs++;
-        out_s(slash ? "/err\r\n" : "err unsupported\r\n");
+        out_s(slash ? "err\r\n" : "err unsupported\r\n");
     }
     return true;
 }
@@ -1475,6 +1597,8 @@ static void aime_reply(int n)
 
 static void forget_line(void)
 {
+    s_history_depth = 0;
+    s_escape = ESC_NONE;
     s_line_n = 0u;
     s_bad_line = false;
     s_after_cr = false;
@@ -1501,7 +1625,16 @@ static const struct { const char *context, *words; } tab_words[] = {
     { "format", "status" },
     { "msc", "status sync on off toggle" },
     { "tag", "status start stop" },
-    { "rgb", "red green blue white off test level"
+    { "rgb breathe", "red green blue white" },
+    { "rgb wave", "red green blue white" },
+    { "rgb chase", "red green blue white" },
+#if RF2040_READER_CMD
+    { "rgb reader", "on off" },
+#endif
+    { "rgb", "red green blue white off test save level speed breathe cycle chase wave rainbow"
+#if RF2040_READER_CMD
+             " reader"
+#endif
 #if RF2040_CARRIER_V1_0_0
              " budget hold stress"
 #endif
@@ -1627,8 +1760,49 @@ static bool complete_line(void)
     return true;
 }
 
+/* Depth zero is the unfinished input, restored by Down past the newest entry. */
+static bool history_move(bool older)
+{
+    if (s_bad_line || s_line_n >= sizeof s_line ||
+        (older ? s_history_depth == s_history_count : !s_history_depth)) return true;
+    unsigned depth = older ? s_history_depth + 1u : s_history_depth - 1u;
+    const char *line = depth ? s_history[(s_history_next + HISTORY_SIZE - depth) % HISTORY_SIZE] : s_draft;
+    const uint32_t n = (uint32_t)strlen(line);
+    if (!reserve_reply(5u + n)) return false;
+    if (!s_history_depth) {
+        memcpy(s_draft, s_line, s_line_n);
+        s_draft[s_line_n] = 0;
+    }
+    s_history_depth = depth;
+    memcpy(s_line, line, n + 1u);
+    s_line_n = n;
+    out_s("\r\033[2K");
+    out_s(line);
+    return true;
+}
+
 static bool text_byte(uint8_t c)
 {
+    /* CSI and application cursor keys can span several USB packets.
+     * Retry the final byte unchanged when the TX ring is full. */
+    if (s_escape != ESC_NONE || c == 0x1bu) {
+        s_after_cr = false;
+        if (c == 0x1bu) {
+            s_escape = ESC_START;
+            return true;
+        }
+        if (s_escape == ESC_START && (c == '[' || c == 'O')) {
+            s_escape = ESC_ARROW;
+            return true;
+        }
+        if (s_escape == ESC_ARROW && (c == 'A' || c == 'B')) {
+            if (!history_move(c == 'A')) return false;
+            s_escape = ESC_NONE;
+            return true;
+        }
+        s_escape = ESC_NONE;
+        s_bad_line = true;
+    }
     if (s_after_cr && c == '\n') {
         s_after_cr = false;
         return true;
@@ -1923,6 +2097,7 @@ static void disconnect(void)
     s_wait_tx = s_pn_postamble = false;
     s_bad_header = GUARD_NONE;
     forget_line();
+    history_clear();
     s_log = false;
     s_log_bol = true;
     s_sniff_drop = s_sniff_seq != 0u;
@@ -1932,6 +2107,7 @@ static void disconnect(void)
     /* docs/reader-console.md §1.1: abandon the command (an outstanding step aborted, its answer consumed
      * silently, s_rd untouched until then), close an open session (or one the outstanding step may open)
      * once that answer is back, then the emulation restart rule */
+    rf_leds_reader(RF_LED_RESTORE);
     s_watch = false;
     s_rd_run = s_rd_cancel = false;
     s_rd_prefix = 0u;
@@ -1946,6 +2122,17 @@ static void disconnect(void)
 
 void usb_cdc_task(void)
 {
+    /* Only an explicit DTR fall can request BOOTSEL. Run the bounded flash
+     * sync outside tud_task, once, without waiting for a closed port's reply. */
+    if (!tud_mounted()) s_touch = TOUCH_IDLE;
+    if (s_touch == TOUCH_PENDING) {
+        s_touch = TOUCH_IDLE;
+        if (reboot_ready()) {
+            usb_msc_rebooting(true);
+            reset_device(true);
+            return;
+        }
+    }
 #if RF2040_ARCADE
     /* ICCA has its own 750 ms RF shutdown. Keep its node state across
      * idle gaps so a polling host need not repeat session setup. */
@@ -2073,8 +2260,8 @@ static void sniff_lines(uint32_t n)
         o += k;
         const uint32_t nb = ((uint32_t)h.nbits + 7u) >> 3, np = (nb + 7u) >> 3;
         uint32_t l = 0u;
-        memcpy(s_sniff_line, "/sniff ", 7u);
-        l = line_hex(7u, h.t_nfc, 8u);
+        memcpy(s_sniff_line, "sniff ", 6u);
+        l = line_hex(6u, h.t_nfc, 8u);
         s_sniff_line[l++] = ' ';
         l = line_hex(l, h.flags, 2u);
         s_sniff_line[l++] = ' ';
@@ -2134,9 +2321,9 @@ bool usb_cdc_rsp(const rf_rsp_t *rs)
         }
         (void)reserve_reply(0u);                /* the mirror left room (tx_room) */
         if (rs->rc < 0) {
-            out_s("/sniff off\r\n");
+            out_s("sniff off\r\n");
         } else if (rs->rx_len == 0u) {
-            out_s("/sniff none\r\n");
+            out_s("sniff none\r\n");
         } else {
             sniff_lines(rs->rx_len <= CDC_SNIFF_MAX ? rs->rx_len : CDC_SNIFF_MAX);
         }
@@ -2188,10 +2375,13 @@ uint32_t usb_cdc_log_sink(const uint8_t *b, uint32_t n, bool all)
 }
 
 /* ---------------------------------------------------------------- TinyUSB CDC callbacks (tud_task) */
-#if RF2040_ARCADE
 void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *coding)
 {
-    if (itf || game_baud == coding->bit_rate) return;
+    if (itf) return;
+    if (s_touch != TOUCH_PENDING)
+        s_touch = coding->bit_rate == 1200u ? TOUCH_1200 : TOUCH_IDLE;
+#if RF2040_ARCADE
+    if (game_baud == coding->bit_rate) return;
     game_baud = coding->bit_rate;
     if (binary_only) {
         /* End the previous session without flushing the new host's OUT data. */
@@ -2199,12 +2389,12 @@ void tud_cdc_line_coding_cb(uint8_t itf, cdc_line_coding_t const *coding)
         binary_last_ms = usb_now_ms();
         if (!game_rate_supported()) binary_only = s_dtr = false;
     }
-}
 #endif
+}
 
 void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
 {
-    (void)itf;
+    if (itf) return;
     (void)rts;
 #if RF2040_ARCADE
     if (binary_only) {
@@ -2217,6 +2407,7 @@ void tud_cdc_line_state_cb(uint8_t itf, bool dtr, bool rts)
     }
 #endif
     if (dtr != s_dtr) {
+        if (!dtr && s_touch == TOUCH_1200) s_touch = TOUCH_PENDING;
         s_dtr = dtr;
         disconnect();
     }

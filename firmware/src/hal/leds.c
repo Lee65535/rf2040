@@ -3,7 +3,7 @@
  * hardware.md §3.6: a chain of RF_RGB_COUNT WS2812-protocol RGB LEDs
  * on one data line (rf_board.rgb), driven by PIO1 SM3
  * with 16 cycles per bit. Capture owns PIO0 SM0 / PIO1 SM0.
- * Every frame goes through rf_led_frame_compose() (pure, host-tested), which
+ * Every frame goes through rf_led_budget_scale() (pure, host-tested), which
  * caps the sum of its channel values at the live budget.
  * Rev B6: the 3.3->5 V data shifter is Q2 2N7002 + R21 1 kOhm to Z5V, which
  * INVERTS (GPIO high -> DIN low), so the RGB pad's output is inverted
@@ -59,13 +59,25 @@ static unsigned s_st_step;
 static uint32_t s_st_due;
 static bool s_on[RF_LED_ROLES];
 static rf_rgb_t s_panel;
+static rf_led_effect_t s_effect;
+static uint32_t s_effect_at, s_tick;
+static uint8_t s_speed = 100u, s_tick_fraction;
+#define EFFECT_US 20000u
+#define CHASE_TICKS 8u
+#define WAVE_TICKS 6u
+static rf_reader_led_t s_reader_led;
+static const rf_rgb_t s_reader_rgb[] = {
+    [RF_LED_SCANNING] = {255, 255, 255},
+    [RF_LED_CARD] = {0, 0, 255},
+    [RF_LED_ERROR] = {255, 0, 0},
+};
 static uint8_t s_level = 255u;
 static uint8_t s_frame[RGB_CH];
 
 #if RF2040_CARRIER_V1_0_0
 static rf_led_stress_t s_stress;
 static uint32_t s_stress_until, s_refresh_due;
-static bool s_black;
+static bool s_black, s_frame_feedback;
 static uint8_t s_budget_ma = RF_RGB_BUDGET_MA;
 #define RGB_SUM_LIMIT ((s_budget_ma * 255u) / RF_RGB_MA_PER_CH_FULL)
 
@@ -89,7 +101,7 @@ static void limit_tricolour(void)
 #define RGB_SUM_LIMIT RF_RGB_SUM_MAX
 #endif
 
-static void send_frame(void)
+static void send_frame(bool feedback)
 {
     if (!s_ready) {
         return;
@@ -109,7 +121,10 @@ static void send_frame(void)
         tight_loop_contents();
     }
 #if RF2040_CARRIER_V1_0_0
-    if (!rf_v1_0_0_frame_begin()) return;
+    s_frame_feedback = feedback;
+    if (!rf_v1_0_0_frame_begin(feedback)) return;
+#else
+    (void)feedback;
 #endif
     for (unsigned i = 0; i < RF_RGB_COUNT; i++) {
         const uint8_t *p = &s_frame[i * RF_LED_CH_PER_LED];
@@ -119,15 +134,95 @@ static void send_frame(void)
     s_last_us = time_us_32();
     s_gap_us = RGB_FRAME_US + RGB_LATCH_US;
 #if RF2040_CARRIER_V1_0_0
+    /* A live field has no field-start guard to drain the FIFO. */
+    if (feedback && rf_leds_hold_enabled())
+        while (time_us_32() - s_last_us < RGB_FRAME_US) tight_loop_contents();
     rf_v1_0_0_frame_end();
 #endif
 }
 
-static void push_frame(void)
+/* Six linear hue segments, one turn in six seconds at 50 Hz. */
+static rf_rgb_t wheel(unsigned tick)
 {
-    (void)rf_led_frame_compose(s_frame, RF_RGB_COUNT, s_panel, s_role_rgb, s_on,
-                               RF_LED_ROLES, s_level, RGB_SUM_LIMIT);
-    send_frame();
+    tick %= 300u;
+    const uint8_t up = (uint8_t)((tick % 50u) * 255u / 50u);
+    const uint8_t down = 255u - up;
+    switch (tick / 50u) {
+    case 0: return (rf_rgb_t){255, up, 0};
+    case 1: return (rf_rgb_t){down, 255, 0};
+    case 2: return (rf_rgb_t){0, 255, up};
+    case 3: return (rf_rgb_t){0, down, 255};
+    case 4: return (rf_rgb_t){up, 0, 255};
+    default: return (rf_rgb_t){255, 0, down};
+    }
+}
+
+static void effect_frame(void)
+{
+    if (s_effect == RF_LED_CYCLE) {
+        rf_led_frame_compose(s_frame, RF_RGB_COUNT, wheel(s_tick), NULL, NULL, 0, s_level, RGB_SUM_LIMIT);
+        return;
+    }
+    if (s_effect == RF_LED_BREATHE) {
+        /* Dim the limited peak so the current cap doesn't flatten the pulse. */
+        rf_led_frame_compose(s_frame, RF_RGB_COUNT, s_panel, NULL, NULL, 0, s_level, RGB_SUM_LIMIT);
+        /* Smoothstep over each 80-tick half of the breathing cycle. */
+        unsigned x = s_tick % 160u;
+        x = x < 80u ? 80u - x : x - 80u;
+        rf_led_dim(s_frame, RGB_CH, (uint8_t)(255u * x * x * (240u - 2u * x) / (80u * 80u * 80u)));
+        return;
+    }
+    for (unsigned i = 0; i < RF_RGB_COUNT; ++i) {
+        uint8_t *p = &s_frame[3u * i];
+        rf_rgb_t c = s_panel;
+        if (s_effect == RF_LED_RAINBOW) c = wheel(s_tick + 300u * i / RF_RGB_COUNT);
+        if (s_effect == RF_LED_WAVE) {
+            const unsigned edge = s_tick / WAVE_TICKS % (2u * RF_RGB_COUNT);
+            const bool lit = edge < RF_RGB_COUNT ? i <= edge : i > edge - RF_RGB_COUNT;
+            if (!lit) c = (rf_rgb_t){0, 0, 0};
+        }
+        p[0] = c.g;
+        p[1] = c.r;
+        p[2] = c.b;
+        if (s_effect == RF_LED_CHASE) {
+            /* One bright pixel every 160 ms, with two fading tail pixels. */
+            const unsigned age = (s_tick / CHASE_TICKS + RF_RGB_COUNT - i) % RF_RGB_COUNT;
+            rf_led_dim(p, 3u, age == 0 ? 255 : age == 1 ? 64 : age == 2 ? 16 : 0);
+        }
+    }
+    rf_led_dim(s_frame, RGB_CH, s_level);
+}
+
+static bool effect_visible(void)
+{
+    if (!s_effect || s_reader_led) return false;
+    for (unsigned i = 0; i < RF_LED_ROLES; i++) if (s_on[i]) return false;
+    return true;
+}
+
+static void draw_panel(bool feedback)
+{
+    if (effect_visible()) {
+        effect_frame();
+    } else {
+        const rf_rgb_t colour = s_reader_led ? s_reader_rgb[s_reader_led] : s_panel;
+        rf_led_frame_compose(s_frame, RF_RGB_COUNT, colour, s_role_rgb, s_on,
+                             RF_LED_ROLES, s_level, RGB_SUM_LIMIT);
+    }
+    send_frame(feedback);
+}
+
+static void push_frame(void) { draw_panel(false); }
+
+void rf_leds_reader(rf_reader_led_t state)
+{
+    if (state == s_reader_led || (unsigned)state > RF_LED_ERROR) return;
+#if RF2040_CARRIER_V1_0_0
+    if (s_stress) return;
+#endif
+    s_st_on = false;
+    s_reader_led = state;
+    draw_panel(true);
 }
 
 void rf_leds_init(void)
@@ -167,6 +262,8 @@ void rf_leds_init(void)
     for (unsigned i = 0; i < RF_LED_ROLES; i++) {
         s_on[i] = false;
     }
+    s_effect = RF_LED_STATIC;
+    s_reader_led = RF_LED_RESTORE;
     s_panel = (rf_rgb_t){0, 0, 0};
     push_frame();
 }
@@ -188,12 +285,30 @@ void rf_led_toggle(rf_led_t led)
     rf_led_set(led, !s_on[led]);
 }
 
+rf_led_effect_t rf_leds_get_effect(uint8_t rgb[3])
+{
+    rgb[0] = s_panel.r;
+    rgb[1] = s_panel.g;
+    rgb[2] = s_panel.b;
+    return s_effect;
+}
+
 void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b)
+{
+    rf_leds_effect(RF_LED_STATIC, r, g, b);
+}
+
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
 {
 #if RF2040_CARRIER_V1_0_0
     s_stress = RF_STRESS_OFF;
 #endif
     s_st_on = false;   /* a direct panel colour ends a running self-test */
+    s_effect = effect;
+    s_effect_at = time_us_32();
+    s_tick = 0;
+    s_tick_fraction = 0;
+    s_reader_led = RF_LED_RESTORE;
     s_panel = (rf_rgb_t){.r = r, .g = g, .b = b};
     push_frame();
 }
@@ -213,6 +328,8 @@ void rf_leds_stress(rf_led_stress_t mode)
 {
     if (mode == RF_STRESS_OFF && !s_stress) return;
     s_st_on = false;
+    s_effect = RF_LED_STATIC;
+    s_reader_led = RF_LED_RESTORE;
     s_stress = mode;
     s_black = false;
     const uint32_t now = time_us_32();
@@ -233,6 +350,9 @@ bool rf_leds_set_budget_ma(uint8_t ma)
     return true;
 }
 #endif
+
+void rf_leds_set_speed(uint8_t percent) { s_speed = percent; }
+uint8_t rf_leds_speed(void) { return s_speed; }
 
 uint8_t rf_leds_level(void) { return s_level; }
 
@@ -260,7 +380,7 @@ static void selftest_show(unsigned step)
         only[step] = true;
         (void)rf_led_frame_compose(s_frame, RF_RGB_COUNT, s_panel, s_role_rgb, only,
                                    RF_LED_ROLES, s_level, RGB_SUM_LIMIT);
-        send_frame();
+        send_frame(false);
         return;
     }
     /* White before dimming is 255 per channel, so the channel after
@@ -272,7 +392,7 @@ static void selftest_show(unsigned step)
     for (unsigned k = 0; k < RF_LED_CH_PER_LED; k++) {
         s_frame[i * RF_LED_CH_PER_LED + k] = s_level;
     }
-    send_frame();
+    send_frame(false);
 }
 
 void rf_leds_selftest_start(void)
@@ -280,6 +400,8 @@ void rf_leds_selftest_start(void)
 #if RF2040_CARRIER_V1_0_0
     s_stress = RF_STRESS_OFF;
 #endif
+    s_effect = RF_LED_STATIC;
+    s_reader_led = RF_LED_RESTORE;
     s_st_on = true;
     s_st_step = 0u;
     selftest_show(0u);
@@ -300,16 +422,33 @@ bool rf_leds_step(uint32_t now_us)
         s_black = s_stress == RF_STRESS_LOAD && !s_black;
         if (s_black) {
             for (unsigned i = 0; i < RGB_CH; ++i) s_frame[i] = 0u;
-            send_frame();
+            send_frame(false);
         } else push_frame();
         return false;
     }
 #endif
+    /* now_us can predate a command handled during this same core1 poll. */
+    if (s_effect && (int32_t)(now_us - s_effect_at) >= (int32_t)EFFECT_US) {
+        const uint32_t ticks = (now_us - s_effect_at) / EFFECT_US;
+        s_effect_at += ticks * EFFECT_US;
+        const uint32_t prev = s_tick;
+        /* Scale animation time, keeping the 50 Hz frame limit. Carry
+         * hundredths across polls and speed changes, including pause. */
+        const uint32_t scaled = ticks * s_speed + s_tick_fraction;
+        s_tick += scaled / 100u;
+        s_tick_fraction = (uint8_t)(scaled % 100u);
+        const unsigned interval = s_effect == RF_LED_CHASE ? CHASE_TICKS :
+                                  s_effect == RF_LED_WAVE ? WAVE_TICKS : 1u;
+        if (effect_visible() && prev / interval != s_tick / interval) {
+            push_frame();
+            return false;
+        }
+    }
     if (!s_st_on || (int32_t)(now_us - s_st_due) < 0) {
 #if RF2040_CARRIER_V1_0_0
         /* A due step below supersedes any frame deferred by a reader hold.
          * Flush the pending frame only when there is no newer one to send. */
-        if (rf_v1_0_0_frame_pending()) send_frame();
+        if (rf_v1_0_0_frame_pending()) send_frame(s_frame_feedback);
 #endif
         return s_st_on;
     }

@@ -18,8 +18,8 @@
  *   - valid = magic + version == RF_SET_VERSION + len == 32 + CRC. A future version / longer record is
  *     NOT valid for this firmware (defaults win); field values are not range-checked here (consumers
  *     map unknown values to their defaults).
- *   - rf_settings_seal() zeroes rsvd and rsvd2[1..3]; rsvd2[0] bit 0 is the USB MSC off flag
- *     (0 = on, the default and the value of old records; 1 = off), its other bits are zeroed.
+ *   - Legacy v1 records have zeros at 22, 23 and 25..27. Mode zero keeps
+ *     the original boot self-test and default speed. USB flags stay at 24.
  *   - Both copies valid with the same seq (never written by rf_settings_save_dev): copy A wins. Two
  *     seqs exactly 2^31 apart compare as "b newer" (order-dependent; impossible: copies differ by 1).
  *   - No valid copy: defaults (seq 0); the first save writes copy A with seq 1.
@@ -49,8 +49,10 @@ typedef struct __attribute__((packed)) {
     uint16_t boot_mode;       /* S10 Mode written at boot, 0 = none */
     uint16_t boot_rfconfig;
     uint16_t boot_tag_addr;
-    uint16_t rsvd;            /* 0 */
-    uint8_t  rsvd2[4];        /* 0; pads the CRC to offset 28 */
+    uint8_t  led_mode;        /* 0 legacy, otherwise 1 + rf_led_effect_t */
+    uint8_t  led_speed;       /* percent, including 0 = paused */
+    uint8_t  usb_flags;
+    uint8_t  led_rgb[3];      /* red, green, blue */
     uint32_t crc32;           /* IEEE reflected, init/xorout 0xFFFFFFFF, over bytes [0, 28) */
 } rf_settings_t;              /* 32 bytes: 4+2+2+4+1+1+1+1+2+2+2+2+4 = 28, + crc32 = 32 */
 _Static_assert(sizeof(rf_settings_t) == 32u, "settings record");
@@ -69,14 +71,16 @@ _Static_assert(offsetof(rf_settings_t, crc32) == 28u, "CRC covers [0, 28)");
 #define RF_SET_DIAG_NEVER     1u
 #define RF_SET_DIAG_ALWAYS    2u
 #define RF_SET_LED_DEFAULT    255u   /* rf_leds.h: default 255 = colours as given */
-/* rsvd2[0] bit 0: USB MSC function off (0 = on: defaults and settings saved by older firmware) */
+/* usb_flags bit 0: USB MSC function off (0 = on: defaults and settings saved by older firmware) */
 #define RF_SET_USB_MSC_OFF    0x01u
 
 /* Internal RF_OP_SETTINGS_SAVE modes (rq->a[0]; the host always uses 0): 1 / 2 read the active
- * record from flash, set the USB MSC flag and save it (p = NULL); 0 saves the lent 32 B shadow. */
+ * record from flash and change only MSC (p = NULL). Mode 3 merges just the LED
+ * fields from a lent settings snapshot. Mode 0 saves the lent 32 B shadow. */
 #define RF_SET_SAVE_SHADOW        0u
 #define RF_SET_SAVE_USB_MSC_ON    1u
 #define RF_SET_SAVE_USB_MSC_OFF   2u
+#define RF_SET_SAVE_RGB           3u
 
 /* Copy indices (rf_settings_pick_copy / _target / _load_dev) */
 #define RF_SET_COPY_A    0u
@@ -88,7 +92,7 @@ static inline uint32_t rf_settings_copy_off(uint8_t copy)
 }
 
 void                 rf_settings_defaults(rf_settings_t *s);      /* sealed, seq 0 */
-void                 rf_settings_seal(rf_settings_t *s);          /* magic, version, len, rsvd = 0, crc */
+void                 rf_settings_seal(rf_settings_t *s);          /* magic, version, len, crc */
 bool                 rf_settings_valid(const rf_settings_t *s);   /* magic, version, len, crc */
 void                 rf_settings_encode(const rf_settings_t *s, uint8_t out[RF_SET_REC_SIZE]);
 void                 rf_settings_decode(const uint8_t in[RF_SET_REC_SIZE], rf_settings_t *s);  /* no check */
@@ -109,12 +113,12 @@ rf_fl_err_t          rf_settings_save_dev(const rf_fl_dev_t *dev, const rf_setti
 
 static inline bool rf_settings_usb_msc_on(const rf_settings_t *s)
 {
-    return s == (const rf_settings_t *)0 || (s->rsvd2[0] & RF_SET_USB_MSC_OFF) == 0u;
+    return s == (const rf_settings_t *)0 || (s->usb_flags & RF_SET_USB_MSC_OFF) == 0u;
 }
 static inline void rf_settings_set_usb_msc(rf_settings_t *s, bool on)
 {
-    if (on) s->rsvd2[0] &= (uint8_t)~RF_SET_USB_MSC_OFF;
-    else s->rsvd2[0] |= RF_SET_USB_MSC_OFF;
+    if (on) s->usb_flags &= (uint8_t)~RF_SET_USB_MSC_OFF;
+    else s->usb_flags |= RF_SET_USB_MSC_OFF;
 }
 
 /* ---- M3-S2 integration (rf_settings_flash.c / rf_flash.c; NOT implemented in this commit) ---- */

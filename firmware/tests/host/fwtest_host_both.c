@@ -278,8 +278,26 @@ void rf_pers_diag_get(rf_pers_diag_t *out) { *out = g_tag_diag; }
 void rf_leds_selftest_start(void) {}
 static uint8_t g_led_level;
 void rf_leds_brightness(uint8_t level) { g_led_level = level; }
+static uint8_t g_led_speed = 100u;
+void rf_leds_set_speed(uint8_t percent) { g_led_speed = percent; }
+uint8_t rf_leds_speed(void) { return g_led_speed; }
 uint8_t rf_leds_level(void) { return g_led_level; }
-void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b) { (void)r; (void)g; (void)b; }
+static rf_led_effect_t g_effect;
+static uint8_t g_rgb[3];
+void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b) { rf_leds_effect(RF_LED_STATIC, r, g, b); }
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
+{
+    g_effect = effect;
+    g_rgb[0] = r;
+    g_rgb[1] = g;
+    g_rgb[2] = b;
+}
+rf_led_effect_t rf_leds_get_effect(uint8_t rgb[3])
+{
+    memcpy(rgb, g_rgb, 3);
+    return g_effect;
+}
+void rf_leds_reader(rf_reader_led_t state) { (void)state; }
 bool rf_leds_step(uint32_t now_us) { (void)now_us; return false; }
 
 /* ---------------------------------------------------------------- boot strap sampling (host_detect.c) */

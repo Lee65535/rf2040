@@ -4,8 +4,8 @@
  *  - config per carrier (config/rf2040_carrier.h; run.sh builds B6, C2, C3 and 1.0.0):
  *    RF_RGB_COUNT 12 (B6) or 4 (C2, C3, 1.0.0), the LED program (legacy timing for
  *    B6 and C2, the C3 program for C3/1.0.0), frame wire time and latch gap,
- *    RF_RGB_SUM_MAX 6375 or 1275 for 1.0.0 (the largest channel sum with sum x 12 mA / 255
- *    <= 300 mA or 60 mA), full white before limiting 144 or 432 mA;
+ *    RF_RGB_SUM_MAX 6375 or 2125 for 1.0.0 (the largest channel sum with sum x 12 mA / 255
+ *    <= 300 mA or 100 mA), full white before limiting 144 or 432 mA;
  *  - rf_led_budget_scale: every frame (all-white, saturated single
  *    channels, ramps, one-hot, random) ends with its channel sum <= RF_RGB_SUM_MAX;
  *    a frame already at or under the budget is bit-identical afterwards;
@@ -136,7 +136,7 @@ static void check_config(void)
           "carrier id %u name %s", (unsigned)RF_CARRIER_ID, RF_CARRIER_NAME);
     CHECK(RF_CARRIER_GP3_HIZ == !RF2040_CARRIER_V1_0_0 && RF_CARRIER_TAG_STEPPED == 0, "GP3 Hi-Z %d, tag stepped %d outside the app",
           (int)RF_CARRIER_GP3_HIZ, (int)RF_CARRIER_TAG_STEPPED);
-    const unsigned budget = RF2040_CARRIER_V1_0_0 ? 60u : 300u;
+    const unsigned budget = RF2040_CARRIER_V1_0_0 ? 100u : 300u;
     CHECK(RF_RGB_SUM_MAX * 12u <= budget * 255u && (RF_RGB_SUM_MAX + 1u) * 12u > budget * 255u,
           "incorrect channel sum for %u mA", budget);
     CHECK(RF_RGB_MA_PER_CH_FULL == 12u && RF_RGB_BUDGET_MA == budget, "budget inputs %u mA / %u mA",
@@ -197,7 +197,7 @@ static void check_scale_frames(void)
     fill(f, NCH, 255);
     uint8_t w[NCH];
     memcpy(w, f, NCH);
-    CHECK(rf_led_budget_scale(w, NCH, RF_RGB_SUM_MAX) <= RF_RGB_SUM_MAX && w[0] == (RF2040_CARRIER_V1_0_0 ? 106u : RF_RGB_COUNT == 4 ? 255u : 177u),
+    CHECK(rf_led_budget_scale(w, NCH, RF_RGB_SUM_MAX) <= RF_RGB_SUM_MAX && w[0] == (RF_RGB_COUNT == 4 && !RF2040_CARRIER_V1_0_0 ? 255u : 177u),
           "all white: channel %u", w[0]);
     /* saturated single channel (all-G, all-R, all-B in wire order) and pairs */
     for (unsigned mask = 1; mask < 8; mask++) {
@@ -376,7 +376,7 @@ static void check_compose(void)
     const rf_rgb_t white = { 255, 255, 255 };
     const uint32_t s = rf_led_frame_compose(f, RF_RGB_COUNT, white, role_rgb, none, 3, 255, RF_RGB_SUM_MAX);
     CHECK(s <= RF_RGB_SUM_MAX && s * RF_RGB_MA_PER_CH_FULL <= RF_RGB_BUDGET_MA * 255u, "white panel %u", s);
-    CHECK(f[0] == (RF2040_CARRIER_V1_0_0 ? 106u : RF_RGB_COUNT == 4 ? 255u : 177u) && s == NCH * f[0], "white panel channel %u sum %u", f[0], s);
+    CHECK(f[0] == (RF_RGB_COUNT == 4 && !RF2040_CARRIER_V1_0_0 ? 255u : 177u) && s == NCH * f[0], "white panel channel %u sum %u", f[0], s);
     printf("compose: %u frames vs the documented composition, all <= %u\n", n, (unsigned)RF_RGB_SUM_MAX);
 }
 

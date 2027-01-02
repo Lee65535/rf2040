@@ -14,7 +14,7 @@
  *                never locks the host link (§6.4: CDC is not an rf_transport_t), the I2C slave stays on
  *   pn_handoff   a CDC ISO-DEP target survives UART MaxRetries, resets on UART InList and survives CDC close
  *   console      before the first frame: /ver, /set, /err for unknown / too long, /sniff (no sniff
- *                session: "/sniff off"; the record lines: fwtest_sniff.c), /format refused while mounted, /log on: the rf_log drain mirrored with
+ *                session: "sniff off"; the record lines: fwtest_sniff.c), /format refused while mounted, /log on: the rf_log drain mirrored with
  *                "# " (and still on the UART while the §6.6 drain is on); after the first frame console
  *                lines go to the frame parser; a DTR edge re-enables the console and turns the mirror off
  *   words        FeLeeCa-style command and status lines, editing, optional slash, DTR and old prefixes
@@ -32,7 +32,7 @@
  *   rgb          /rgb colour, off, self-test and malformed argument cases, with the LED HAL counted
  *                through the harness stubs
  *   lock_i2c     an I2C trigger locks I2C: a mirror turned on before stops; CDC frames still answered;
- *                /log refused ("/log off i2c"), the
+ *                /log refused ("log off i2c"), the
  *                text stays for the LogPort (D-S4.12 ruling: the LogPort owns rf_log under an I2C lock)
  *   disconnect   InListPassiveTarget with MaxRetries 0xFF and no card over CDC; DTR drop: the in-flight
  *                command aborted and orphaned (no reply after re-open), the field switched off, the next
@@ -43,7 +43,7 @@
  *                dropped; a fetch outstanding while core0 is busy and the mirror writes: its answer still
  *                fits (M3-S6 review round 2, D-S6.19)
  *   stats        /stats (M3-S7c): the dump's text with fake core1 groups and S7b's hook, the backpressure of
- *                a host that stops reading, DTR drops while waiting / printing, "/stats busy"
+ *                a host that stops reading, DTR drops while waiting / printing, "stats busy"
  *   uart_libnfc  fwtest_pn532_uart's libnfc scenario with the USB code linked and a CDC host attached
  *   reader*      (fwtest_usb_reader: RF2040_READER_CMD with tests/host/fake_reader_cmd.c, docs/reader-console.md
  *                §5) `reader` lines end to end: reply bytes, local replies, the job wiped, info / help; a paced
@@ -73,6 +73,7 @@
 #include "pn532_target.h"
 #include "sniff_rec.h"
 #include "rf_stats.h"
+#include "rf2040_version.h"
 #include "rf2040_carrier.h"   /* RF_CARRIER_NAME: the info line names the carrier */
 
 #if RF2040_CARRIER_V1_0_0
@@ -92,7 +93,7 @@ uint8_t *rf_flash_host_mem = g_fl;
 /* M3-S7c /stats: the core1 groups are fakes here (rf_stats_c1.c reads modules this image does not link;
  * fwtest_app_e2e runs the real one): g_fake_n groups "f00".. of 16 keys "counter_k_00".. (a 396 B line at
  * the worst case) with values 1000 * group + key; and S7b's hook with a "stack" group and an oversized one (skipped). core0's snapshot:
- * fwtest_pn532_uart's rf_hook_stats_c0 refuses (0) -> "/stats c0 none". */
+ * fwtest_pn532_uart's rf_hook_stats_c0 refuses (0) -> "stats c0 none". */
 static unsigned g_fake_n;
 static char g_fake_key[16][24];
 static const char *g_fake_kp[16];
@@ -113,7 +114,7 @@ bool rf_stats_c1_group(uint32_t i, rf_stats_vals_t *out)
 }
 static const char *const g_stack_k[] = { "c0_used", "c0_size", "c1_used", "c1_size" };
 static const rf_stats_grp_t g_stack_g = { "stack", g_stack_k, 4u };
-/* group 1: longer than RF_STATS_LINE_MAX at the worst case (16 keys of 20 chars: 544 B) -> skipped, never
+/* group 1: longer than RF_STATS_LINE_MAX at the worst case (16 keys of 20 chars: 543 B) -> skipped, never
  * waited for (it would not fit a 400 B reservation) */
 static const char *const g_long_k[16] = { "a_rather_long_key_00", "a_rather_long_key_01", "a_rather_long_key_02",
     "a_rather_long_key_03", "a_rather_long_key_04", "a_rather_long_key_05", "a_rather_long_key_06",
@@ -291,18 +292,18 @@ static void sc_console(void)
     uboot(0u, 0u);
     cline("/ver\r\n");
     crun(5u);
-    CHECK(ctext_has("/ver rf2040 m3 2E8A:000A default\r\n"), "/ver");
+    CHECK(ctext_has("ver rf2040 m3 2E8A:000A default\r\n"), "/ver");
     cline("/set\r\n");
     crun(5u);
-    CHECK(ctext_has("/set transport=0x00 uart_baud=0 diag=0 led_level="), "/set prints the settings snapshot");
+    CHECK(ctext_has("set transport=0x00 uart_baud=0 diag=0 led_level="), "/set prints the settings snapshot");
     cline("/nonsense\r\n/\r\n/ver ver\r\n");
     crun(5u);
     unsigned errs = 0;
-    for (const char *p = g_ctext; (p = strstr(p, "/err\r\n")) != (const char *)0; p++) errs++;
+    for (const char *p = g_ctext; (p = strstr(p, "err\r\n")) != (const char *)0; p++) errs++;
     CHECK(errs == 3u && usb_cdc_stats()->errs == 3u, "unknown / empty / extra argument -> /err (%u)", errs);
     cline("/sniff\r\n");
     crun(10u);
-    CHECK(ctext_has("/sniff off\r\n"), "/sniff without a sniff session (SNIFF_FETCH rejected): off");
+    CHECK(ctext_has("sniff off\r\n"), "/sniff without a sniff session (SNIFF_FETCH rejected): off");
     {   /* M3-S6: record lines. A session's record ring (as sniff14a.c arms it), two records put on core0's
          * side: a 7-bit REQA (no parity byte content) and a tag-off AUTH record (proto 2, 15 bytes) */
         static uint8_t rbuf[1024];
@@ -318,21 +319,21 @@ static void sc_console(void)
         CHECK(rf_sniff_rec_put(r, &h2, au, (const uint8_t *)0) != 0u, "put AUTH");
         cline("/sniff\r\n");
         crun(10u);
-        CHECK(ctext_has("/sniff 12345678 00 01 7 26 00\r\n"), "/sniff: the REQA record line");
-        CHECK(ctext_has("/sniff 00000ABC 08 02 120 60040101020304A0A1A2A3B0B1B2B3 0000\r\n"),
+        CHECK(ctext_has("sniff 12345678 00 01 7 26 00\r\n"), "/sniff: the REQA record line");
+        CHECK(ctext_has("sniff 00000ABC 08 02 120 60040101020304A0A1A2A3B0B1B2B3 0000\r\n"),
               "/sniff: the AUTH record line (data then parity bytes)");
         cline("/sniff\r\n");
         crun(10u);
-        CHECK(ctext_has("/sniff none\r\n"), "/sniff with an empty ring: none");
+        CHECK(ctext_has("sniff none\r\n"), "/sniff with an empty ring: none");
         rf_dispatch_sniff_ring_set(false);
     }
     cline("/format\r\n");
     crun(10u);
-    CHECK(ctext_has("/format refused\r\n"), "/format refused while mounted");
+    CHECK(ctext_has("format refused\r\n"), "/format refused while mounted");
     /* /log: the mirror; the §6.6 UART drain is on too (listening, no UART RX): both get the line */
     cline("/log\r\n");
     crun(5u);
-    CHECK(ctext_has("/log on\r\n") && usb_cdc_log_on(), "/log on");
+    CHECK(ctext_has("log on\r\n") && usb_cdc_log_on(), "/log on");
     (void)rf_log_write("mirror me\r\n", 11);
     crun(20u);
     CHECK(ctext_has("# mirror me\r\n") && !ctext_has("\r\r"), "the log line on CDC with '# '");
@@ -359,7 +360,7 @@ static void sc_console(void)
     const uint32_t t0 = g_ctext_n;
     cline("/ver\r\n");
     crun(5u);
-    CHECK(usb_cdc_stats()->lines == lines0 + 1u && strstr(g_ctext + t0, "/ver rf2040") != (char *)0,
+    CHECK(usb_cdc_stats()->lines == lines0 + 1u && strstr(g_ctext + t0, "ver rf2040") != (char *)0,
           "console again after the line-state change");
     (void)rf_log_write("not mirrored\n", 13);
     crun(10u);
@@ -373,7 +374,7 @@ static void sc_lock_uart(void)
     CHECK(host_link_lock()->t == RF_TRANSPORT_UART, "locked to UART");
     cline("/log\r\n");
     crun(5u);
-    CHECK(ctext_has("/log on\r\n"), "/log under a UART lock: on");
+    CHECK(ctext_has("log on\r\n"), "/log under a UART lock: on");
     (void)rf_log_write("uart locked line\n", 17);
     crun(20u);
     CHECK(ctext_has("# uart locked line\r\n") && !text_has("uart locked line"),
@@ -438,7 +439,7 @@ static void sc_lock_i2c_cdc(void)
     cline("/log\r\n");                       /* the mirror on before any lock ... */
     crun(5u);
     g_ctext[g_ctext_n] = 0;
-    CHECK(ctext_has("/log on\r\n") && usb_cdc_log_on(), "/log on before any lock");
+    CHECK(ctext_has("log on\r\n") && usb_cdc_log_on(), "/log on before any lock");
     host_link_i2c_note();
     crun(3u);
     CHECK(host_link_lock()->t == RF_TRANSPORT_I2C, "locked to I2C");
@@ -457,9 +458,9 @@ static void sc_lock_i2c_cdc(void)
     cline("/log\r\n");
     crun(5u);
     g_ctext[g_ctext_n] = 0;
-    CHECK(ctext_has("/log off i2c\r\n") && !usb_cdc_log_on(), "/log refused under an I2C lock (D-S4.12) [%s]",
+    CHECK(ctext_has("log off i2c\r\n") && !usb_cdc_log_on(), "/log refused under an I2C lock (D-S4.12) [%s]",
           g_ctext_n > 40u ? g_ctext + g_ctext_n - 40u : g_ctext);
-    exchange("/log status\n/log on\n", "/log status\r\n/log off i2c\r\n/log on\r\n/log off i2c\r\n");
+    exchange("/log status\n/log on\n", "/log status\r\nlog off i2c\r\n/log on\r\nlog off i2c\r\n");
     char lp[128];
     unsigned k = 0;
     for (uint8_t c; k < sizeof lp - 1u && (c = rf_log_port_byte()) != 0u;) k++;
@@ -607,19 +608,78 @@ static void sc_suspend_cdc(void)
     exchange("ping\n", echo);
 }
 
+static void sc_touch(void)
+{
+    const cdc_line_coding_t slow = { .bit_rate = 1200u, .data_bits = 8 };
+    const cdc_line_coding_t normal = { .bit_rate = 115200u, .data_bits = 8 };
+    static const uint8_t sector[512] = { 1u };
+    uboot(0u, 0u);
+    const uint32_t syncs = usb_msc_stats()->syncs;
+    tud_cdc_line_coding_cb(0, &slow);
+    tud_cdc_line_state_cb(0, true, true);
+    crun(3u);
+    CHECK(!g_bootsels, "setting 1200 or changing RTS alone does not boot");
+    tud_cdc_line_coding_cb(0, &normal);
+    mtu_dtr(false);
+    crun(3u);
+    CHECK(!g_bootsels, "changing away from 1200 cancels touch");
+
+    tud_cdc_line_coding_cb(0, &slow);
+    mtu_dtr(false);
+    crun(3u);
+    mtu_dtr(true);
+    crun(3u);
+    CHECK(!g_bootsels, "requires a falling DTR edge");
+    mtu_bus_reset();
+    crun(3u);
+    mtu_plug_mount();
+    mtu_dtr(true);
+    crun(3u);
+    mtu_dtr(false);
+    crun(3u);
+    CHECK(!g_bootsels && usb_msc_stats()->syncs == syncs, "bus reset forgets 1200 without a touch");
+
+    tud_cdc_line_coding_cb(0, &slow);
+    mtu_dtr(true);
+    crun(3u);
+    mtu_scsi_write(1u, 1u, sector);
+    crun(3u);
+    CHECK(usb_msc_dirty(), "dirty before touch");
+    g_hold_c0 = true;
+    mtu_dtr(false);
+    crun(5u);
+    g_hold_c0 = false;
+    crun(30u);
+    CHECK(!g_bootsels && usb_msc_stats()->sync_fail == 1u && !usb_msc_dirty(),
+          "failed sync cancels touch even after storage recovers");
+
+    mtu_dtr(true);
+    crun(3u);
+    tud_cdc_line_coding_cb(0, &slow);
+    mtu_scsi_write(1u, 1u, sector);
+    crun(3u);
+    CHECK(usb_msc_dirty(), "dirty before retry");
+    mtu_dtr(false);
+    tud_task();
+    CHECK(!g_bootsels && usb_msc_dirty(), "defer touch until outside TinyUSB callbacks");
+    crun(30u);
+    CHECK(g_bootsels == 1u && !g_reboots && !mtu.host_in_n, "silent one-shot BOOTSEL on close");
+    CHECK(usb_msc_stats()->syncs == syncs + 2u && !usb_msc_dirty(), "touch flushes MSC");
+}
+
 static void sc_reboot(void)
 {
     uboot(0u, 0u);
     const uint32_t syncs = usb_msc_stats()->syncs;
     exchange("boot now\nreset now\n/bootsel now\n/reboot now\n",
              "boot now\r\nerr unsupported\r\nreset now\r\nerr unsupported\r\n"
-             "/bootsel now\r\n/err\r\n/reboot now\r\n/err\r\n");
+             "/bootsel now\r\nerr\r\n/reboot now\r\nerr\r\n");
     CHECK(!g_bootsels && !g_reboots && usb_msc_stats()->syncs == syncs, "extra operands never reboot");
     mtu.delay_in = 3u;                        /* empty FIFO, final IN still on the endpoint */
-    exchange("/reboot\r\n", "/reboot\r\n/reboot\r\n");
+    exchange("/reboot\r\n", "/reboot\r\nreboot\r\n");
     CHECK(g_reboots == 1u && !g_bootsels && g_read_at_reboot == mtu.host_in_n,
           "/reboot waits for the host to read the reply");
-    exchange("/bootsel\r\n", "/bootsel\r\n/bootsel\r\n");
+    exchange("/bootsel\r\n", "/bootsel\r\nbootsel\r\n");
     CHECK(g_bootsels == 1u, "/bootsel");
     exchange("  reset  \r", "  reset  \r\nok reset\r\n");
     CHECK(g_reboots == 2u && g_bootsels == 1u, "reset restarts firmware");
@@ -648,10 +708,10 @@ static void sc_reboot(void)
         CHECK(usb_msc_stats()->sync_fail == i + 1u && !usb_msc_dirty(), "timed out then recovered");
         CHECK(g_bootsels == 2u && g_reboots == 2u, "no reboot on sync failure");
     }
-    CHECK(ctext_has("reset\r\nerr save\r\nboot\r\nerr save\r\n/reboot\r\n/err\r\n/bootsel\r\n/err\r\n"),
+    CHECK(ctext_has("reset\r\nerr save\r\nboot\r\nerr save\r\n/reboot\r\nerr\r\n/bootsel\r\nerr\r\n"),
           "each failed sync gives the right error");
-    exchange("reboot\n", "reboot\r\n/reboot\r\n");
-    exchange("bootsel\n", "bootsel\r\n/bootsel\r\n");
+    exchange("reboot\n", "reboot\r\nreboot\r\n");
+    exchange("bootsel\n", "bootsel\r\nbootsel\r\n");
     exchange("/reset\n", "/reset\r\nok reset\r\n");
     exchange("/boot\n", "/boot\r\nok boot\r\n");
     CHECK(g_reboots == 4u && g_bootsels == 4u, "both spellings run the same reboot handlers");
@@ -665,15 +725,15 @@ static unsigned sniff_tx_lines(uint32_t from, uint32_t *t, unsigned max)
 {
     unsigned n = 0;
     g_ctext[g_ctext_n] = 0;
-    for (const char *p = &g_ctext[from]; (p = strstr(p, "/sniff ")) != (const char *)0; p++) {
+    for (const char *p = &g_ctext[from]; (p = strstr(p, "sniff ")) != (const char *)0; p++) {
         unsigned v = 0, k = 0;
         for (; k < 8u; k++) {
-            const char c = p[7u + k];
+            const char c = p[6u + k];
             if (c >= '0' && c <= '9') v = v * 16u + (unsigned)(c - '0');
             else if (c >= 'A' && c <= 'F') v = v * 16u + (unsigned)(c - 'A' + 10);
             else break;
         }
-        if (k == 8u && p[15] == ' ' && n < max) t[n++] = v;
+        if (k == 8u && p[14] == ' ' && n < max) t[n++] = v;
     }
     return n;
 }
@@ -769,65 +829,95 @@ static void sc_rgb(void)
     uboot(0u, 0u);
     const unsigned p0 = g_led_panel_calls, s0 = g_led_selftest_starts;
 #if RF2040_CARRIER_V1_0_0
-    exchange("/rgb hold\n", "/rgb hold\r\n/rgb hold=on\r\n");
-    exchange("/rgb stress data\n", "/rgb stress data\r\n/rgb stress=data frames=17\r\n");
-    exchange("/rgb stress load\n", "/rgb stress load\r\n/rgb stress=load frames=17\r\n");
-    exchange("/rgb stress load x\n", "/rgb stress load x\r\n/err\r\n");
-    exchange("/rgb stress off\n", "/rgb stress off\r\n/rgb stress=off frames=17\r\n");
-    exchange("/rgb hold off\n", "/rgb hold off\r\n/rgb hold=off\r\n");
-    exchange("/rgb hold on x\n", "/rgb hold on x\r\n/err\r\n");
-    exchange("/rgb hold\n", "/rgb hold\r\n/rgb hold=off\r\n");
-    exchange("/rgb hold on\n", "/rgb hold on\r\n/rgb hold=on\r\n");
-    exchange("/rgb budget\n", "/rgb budget\r\n/rgb budget_ma=60\r\n");
-    exchange("/rgb budget 0\n", "/rgb budget 0\r\n/rgb budget_ma=0\r\n");
-    exchange("/rgb budget 61\n", "/rgb budget 61\r\n/err\r\n");
-    exchange("/rgb budget override 100\n", "/rgb budget override 100\r\n/rgb budget_ma=100 override\r\n");
-    exchange("/rgb budget override 145\n", "/rgb budget override 145\r\n/err\r\n");
-    exchange("/rgb budget override 99 x\n", "/rgb budget override 99 x\r\n/err\r\n");
-    CHECK(g_budget_ma == 100u, "bad budget leaves live override intact");
-    exchange("/rgb budget override 144\n", "/rgb budget override 144\r\n/rgb budget_ma=144 override tricolour-unlocked\r\n");
-    exchange("/rgb budget default\n", "/rgb budget default\r\n/rgb budget_ma=60\r\n");
+    exchange("/rgb hold\n", "/rgb hold\r\nrgb hold=on\r\n");
+    exchange("/rgb stress data\n", "/rgb stress data\r\nrgb stress=data frames=17\r\n");
+    exchange("/rgb stress load\n", "/rgb stress load\r\nrgb stress=load frames=17\r\n");
+    exchange("/rgb stress load x\n", "/rgb stress load x\r\nerr\r\n");
+    exchange("/rgb stress off\n", "/rgb stress off\r\nrgb stress=off frames=17\r\n");
+    exchange("/rgb hold off\n", "/rgb hold off\r\nrgb hold=off\r\n");
+    exchange("/rgb hold on x\n", "/rgb hold on x\r\nerr\r\n");
+    exchange("/rgb hold\n", "/rgb hold\r\nrgb hold=off\r\n");
+    exchange("/rgb hold on\n", "/rgb hold on\r\nrgb hold=on\r\n");
+    exchange("/rgb budget\n", "/rgb budget\r\nrgb budget_ma=100\r\n");
+    exchange("/rgb budget 0\n", "/rgb budget 0\r\nrgb budget_ma=0\r\n");
+    exchange("/rgb budget 100\n", "/rgb budget 100\r\nrgb budget_ma=100\r\n");
+    exchange("/rgb budget 101\n", "/rgb budget 101\r\nerr\r\n");
+    exchange("/rgb budget override 100\n", "/rgb budget override 100\r\nerr\r\n");
+    exchange("/rgb budget override 101\n", "/rgb budget override 101\r\nrgb budget_ma=101 override tricolour-unlocked\r\n");
+    exchange("/rgb budget override 145\n", "/rgb budget override 145\r\nerr\r\n");
+    exchange("/rgb budget override 101 x\n", "/rgb budget override 101 x\r\nerr\r\n");
+    CHECK(g_budget_ma == 101u, "bad budget leaves live override intact");
+    exchange("/rgb budget override 144\n", "/rgb budget override 144\r\nrgb budget_ma=144 override tricolour-unlocked\r\n");
+    exchange("/rgb budget default\n", "/rgb budget default\r\nrgb budget_ma=100\r\n");
 #else
-    exchange("/rgb hold off\n", "/rgb hold off\r\n/err\r\n");
-    exchange("/rgb budget\n", "/rgb budget\r\n/err\r\n");
+    exchange("/rgb hold off\n", "/rgb hold off\r\nerr\r\n");
+    exchange("/rgb budget\n", "/rgb budget\r\nerr\r\n");
 #endif
-    exchange("/rgb level\n", "/rgb level\r\n/rgb level=255\r\n");
-    exchange("/rgb level 0\n", "/rgb level 0\r\n/rgb level=0\r\n");
-    exchange("/rgb level 256\n", "/rgb level 256\r\n/err\r\n");
-    exchange("/rgb level 4 0\n", "/rgb level 4 0\r\n/err\r\n");
+    exchange("rgb speed\n", "rgb speed\r\nrgb speed=100\r\n");
+    exchange("rgb speed 0\n", "rgb speed 0\r\nrgb speed=0\r\n");
+    exchange("/rgb speed 255\n", "/rgb speed 255\r\nrgb speed=255\r\n");
+    exchange("/rgb speed 256\n", "/rgb speed 256\r\nerr\r\n");
+    exchange("/rgb speed 2 0\n", "/rgb speed 2 0\r\nerr\r\n");
+    exchange("rgb speed\n", "rgb speed\r\nrgb speed=255\r\n");
+    exchange("rgb speed 100\n", "rgb speed 100\r\nrgb speed=100\r\n");
+    exchange("/rgb level\n", "/rgb level\r\nrgb level=255\r\n");
+    exchange("/rgb level 0\n", "/rgb level 0\r\nrgb level=0\r\n");
+    exchange("/rgb level 256\n", "/rgb level 256\r\nerr\r\n");
+    exchange("/rgb level 4 0\n", "/rgb level 4 0\r\nerr\r\n");
     CHECK(g_led_level == 0u && g_set.led_level == 255u, "bad level ignored, RAM adjustment leaves settings alone");
-    exchange("/rgb  level  0x1F \n", "/rgb  level  0x1F \r\n/rgb level=31\r\n");
+    exchange("/rgb  level  0x1F \n", "/rgb  level  0x1F \r\nrgb level=31\r\n");
     CHECK(g_led_level == 31u, "runtime LED brightness");
-    exchange("/rgb 255 0 0\n", "/rgb 255 0 0\r\n/rgb r=255 g=0 b=0\r\n");
+    exchange("/rgb 255 0 0\n", "/rgb 255 0 0\r\nrgb r=255 g=0 b=0\r\n");
     CHECK(g_led_panel_calls == p0 + 1u && g_led_panel_r == 255u && g_led_panel_g == 0u && g_led_panel_b == 0u,
           "decimal panel colour");
-    exchange("/rgb 0x10 0xFF 0XAB\n", "/rgb 0x10 0xFF 0XAB\r\n/rgb r=16 g=255 b=171\r\n");
+    exchange("/rgb 0x10 0xFF 0XAB\n", "/rgb 0x10 0xFF 0XAB\r\nrgb r=16 g=255 b=171\r\n");
     CHECK(g_led_panel_calls == p0 + 2u && g_led_panel_r == 16u && g_led_panel_g == 255u &&
               g_led_panel_b == 171u, "hex panel colour");
-    exchange("/rgb   red\n", "/rgb   red\r\n/rgb r=255 g=0 b=0\r\n");
-    exchange("/rgb green\n", "/rgb green\r\n/rgb r=0 g=255 b=0\r\n");
-    exchange("/rgb blue\n", "/rgb blue\r\n/rgb r=0 g=0 b=255\r\n");
-    exchange("/rgb white\n", "/rgb white\r\n/rgb r=255 g=255 b=255\r\n");
+    exchange("/rgb   red\n", "/rgb   red\r\nrgb r=255 g=0 b=0\r\n");
+    exchange("/rgb green\n", "/rgb green\r\nrgb r=0 g=255 b=0\r\n");
+    exchange("/rgb blue\n", "/rgb blue\r\nrgb r=0 g=0 b=255\r\n");
+    exchange("/rgb white\n", "/rgb white\r\nrgb r=255 g=255 b=255\r\n");
     CHECK(g_led_panel_calls == p0 + 6u && g_led_panel_r == 255u && g_led_panel_g == 255u &&
               g_led_panel_b == 255u, "named panel colours");
-    exchange("/rgb off\n", "/rgb off\r\n/rgb off\r\n");
+    exchange("/rgb off\n", "/rgb off\r\nrgb off\r\n");
     CHECK(g_led_panel_calls == p0 + 7u && g_led_panel_r == 0u && g_led_panel_g == 0u && g_led_panel_b == 0u,
           "panel off");
-    exchange("/rgb test\n", "/rgb test\r\n/rgb test\r\n");
+    exchange("/rgb test\n", "/rgb test\r\nrgb test\r\n");
     CHECK(g_led_selftest_starts == s0 + 1u, "self-test start");
-    exchange("/rgb\n", "/rgb\r\n/err\r\n");
-    exchange("/rgb 256 0 0\n", "/rgb 256 0 0\r\n/err\r\n");
-    exchange("/rgb 1 2\n", "/rgb 1 2\r\n/err\r\n");
-    exchange("/rgb 1 2 3 4\n", "/rgb 1 2 3 4\r\n/err\r\n");
+    exchange("/rgb\n", "/rgb\r\nerr\r\n");
+    exchange("/rgb 256 0 0\n", "/rgb 256 0 0\r\nerr\r\n");
+    exchange("/rgb 1 2\n", "/rgb 1 2\r\nerr\r\n");
+    exchange("/rgb 1 2 3 4\n", "/rgb 1 2 3 4\r\nerr\r\n");
     CHECK(g_led_panel_calls == p0 + 7u, "malformed /rgb commands change no LED");
-    exchange("/rgb 01 0x0 0X7f\n", "/rgb 01 0x0 0X7f\r\n/rgb r=1 g=0 b=127\r\n");
+    exchange("/rgb 01 0x0 0X7f\n", "/rgb 01 0x0 0X7f\r\nrgb r=1 g=0 b=127\r\n");
     CHECK(g_led_panel_calls == p0 + 8u, "leading zero and 0x forms");
-    exchange("/rgb 1 2 3   \n", "/rgb 1 2 3   \r\n/rgb r=1 g=2 b=3\r\n");
+    exchange("/rgb 1 2 3   \n", "/rgb 1 2 3   \r\nrgb r=1 g=2 b=3\r\n");
     CHECK(g_led_panel_calls == p0 + 9u && g_led_selftest_starts == s0 + 1u, "trailing spaces accepted");
     cline("help\n");
     crun(20u);
     CHECK(ctext_has("\r\n  rgb"), "help lists rgb");
-    exchange("rgb off\n", "rgb off\r\n/rgb off\r\n");
+    exchange("rgb off\n", "rgb off\r\nrgb off\r\n");
+    exchange("rgb breathe blue\n", "rgb breathe blue\r\nrgb breathe blue\r\n");
+    CHECK(g_effect == RF_LED_BREATHE && !g_led_panel_r && !g_led_panel_g && g_led_panel_b == 255, "blue pulse");
+    exchange("/rgb cycle\n", "/rgb cycle\r\nrgb cycle\r\n");
+    CHECK(g_effect == RF_LED_CYCLE, "uniform cycle");
+    exchange("rgb rainbow\n", "rgb rainbow\r\nrgb rainbow\r\n");
+    CHECK(g_effect == RF_LED_RAINBOW, "rainbow");
+    exchange("rgb chase 1 0x80 3\n", "rgb chase 1 0x80 3\r\nrgb chase 1 0x80 3\r\n");
+    CHECK(g_effect == RF_LED_CHASE && g_led_panel_r == 1 && g_led_panel_g == 128 && g_led_panel_b == 3, "chase");
+    exchange("rgb wave\n", "rgb wave\r\nrgb wave\r\n");
+    CHECK(g_effect == RF_LED_WAVE && g_led_panel_r == 255 && g_led_panel_g == 255 && g_led_panel_b == 255, "wave");
+    exchange("/rgb cycle blue\n", "/rgb cycle blue\r\nerr\r\n");
+    exchange("/rgb breathe 1 2\n", "/rgb breathe 1 2\r\nerr\r\n");
+    CHECK(g_effect == RF_LED_WAVE, "malformed effect leaves previous one running");
+    exchange("rgb #12AbF0\n", "rgb #12AbF0\r\nrgb r=18 g=171 b=240\r\n");
+    exchange("/rgb 0Xff8800\n", "/rgb 0Xff8800\r\nrgb r=255 g=136 b=0\r\n");
+    exchange("rgb 001122\n", "rgb 001122\r\nrgb r=0 g=17 b=34\r\n");
+    exchange("rgb wave #aB01cd\n", "rgb wave #aB01cd\r\nrgb wave #aB01cd\r\n");
+    exchange("rgb #12345\n", "rgb #12345\r\nerr unsupported\r\n");
+    exchange("rgb #12345Z\n", "rgb #12345Z\r\nerr unsupported\r\n");
+    CHECK(g_effect == RF_LED_WAVE && g_led_panel_r == 171 && g_led_panel_g == 1 && g_led_panel_b == 205,
+          "mixed-case hex, invalid input leaves the wave intact");
 }
 
 static void sc_words(void)
@@ -837,11 +927,11 @@ static void sc_words(void)
     exchange("\r\n\n   \r  pi", "\r\n\r\n   \r\n  pi");
     exchange("ng  extra  \r", "ng  extra  \r\nok pong\r\n");
     exchange("\nping\npink\bg\r\npinx\x7fg\r", "ping\r\nok pong\r\npink\b \bg\r\nok pong\r\npinx\b \bg\r\nok pong\r\n");
-    exchange("   /ver   \r", "   /ver   \r\n/ver rf2040 m3 2E8A:000A default\r\n");
-    exchange("ver\n/ping\n", "ver\r\n/ver rf2040 m3 2E8A:000A default\r\n/ping\r\nok pong\r\n");
+    exchange("   /ver   \r", "   /ver   \r\nver rf2040 m3 2E8A:000A default\r\n");
+    exchange("ver\n/ping\n", "ver\r\nver rf2040 m3 2E8A:000A default\r\n/ping\r\nok pong\r\n");
     exchange(" //boot\n/ reset\n//format\n/ log\n/\n",
-             " //boot\r\n/err\r\n/ reset\r\n/err\r\n//format\r\n/err\r\n/ log\r\n/err\r\n/\r\n/err\r\n");
-    exchange("rgb invalid\n/rgb invalid\n", "rgb invalid\r\nerr unsupported\r\n/rgb invalid\r\n/err\r\n");
+             " //boot\r\nerr\r\n/ reset\r\nerr\r\n//format\r\nerr\r\n/ log\r\nerr\r\n/\r\nerr\r\n");
+    exchange("rgb invalid\n/rgb invalid\n", "rgb invalid\r\nerr unsupported\r\n/rgb invalid\r\nerr\r\n");
     exchange("PING\npingx\nreader open\ndiag usb\n", "PING\r\nerr unsupported\r\npingx\r\nerr unsupported\r\n"
 #if RF2040_READER_CMD
              "reader open\r\nok mode=reader\r\n"
@@ -871,7 +961,7 @@ static void sc_words(void)
     exchange("\b\r\n", "\b \b\r\nok pong\r\n");
     memcpy(line, "/ver", 4u);
     exchange(line, line);
-    exchange("\n", "\r\n/err\r\n");
+    exchange("\n", "\r\nerr\r\n");
 
     const uint32_t from = g_ctext_n;
     cline("help extra\n");
@@ -911,53 +1001,53 @@ static void sc_diagnostics(void)
     char expected[240];
     rf_board_id_low_samples = 7u;
     rf_board_id2_low_samples = 8u;
-    snprintf(expected, sizeof expected, "/board\r\n/board carrier=" RF_CARRIER_NAME
+    snprintf(expected, sizeof expected, "/board\r\nboard carrier=" RF_CARRIER_NAME
              " module=%s source=forced gp2_low=7 gp7_low=8 samples=8 sys_khz=%u reader=%s"
              " rx_gp=%u tag_gp=%u leds=%u led_ma=%u\r\n",
              rf_board.name, (unsigned)RF_SYSCLK_KHZ_NOMINAL, RF2040_CARRIER_V1_0_0 ? "polarity" : "dac",
              rf_board.reader_rx, rf_board.tag_rx, RF_RGB_COUNT, RF_RGB_BUDGET_MA);
     exchange("/board\n", expected);
     exchange("board\n", expected + 1);
-    exchange("/board set\n/status clear\n", "/board set\r\n/err\r\n/status clear\r\n/err\r\n");
+    exchange("/board set\n/status clear\n", "/board set\r\nerr\r\n/status clear\r\nerr\r\n");
     /* Deliberately offset the boot measurement from the nominal value. */
     rf_core1_boot_args.sys_hz = RF_SYSCLK_KHZ_NOMINAL * 1000u;
     rf_core1_boot_args.peri_hz = 48000000u;
     rf_core1_boot_args.met_elapsed_us = 23601u;
-    snprintf(expected, sizeof expected, "/clock\r\n/clock ratio=%u sys_hz=%u peri_hz=48000000"
+    snprintf(expected, sizeof expected, "/clock\r\nclock ratio=%u sys_hz=%u peri_hz=48000000"
              " tick_fc=32 ticks=10000 elapsed_us=23601 expected_us=23599 tol_us=3\r\n",
              (unsigned)RF_SYS_PER_FC, (unsigned)RF_SYSCLK_KHZ_NOMINAL * 1000u);
     exchange("/clock\n", expected);
     exchange("clock\n", expected + 1);
-    exchange("/clock reset\n", "/clock reset\r\n/err\r\n");
+    exchange("/clock reset\n", "/clock reset\r\nerr\r\n");
     const uint32_t from = g_ctext_n;
     rf_status_c0(RF_C0_TAG, 2u);
     rf_status_publish(0x2000u, 15u);
     cline("/clock\n/status\n");
     crun_c0_busy(5u);
     CHECK(!strncmp(g_ctext + from, expected, strlen(expected)) &&
-          ctext_has("/status\r\n/status mode=emulate lock=none pers=2 nfc=0x2000 rx_len=15 sniff_bytes=0 up_ms=")
+          ctext_has("/status\r\nstatus mode=emulate lock=none pers=2 nfc=0x2000 rx_len=15 sniff_bytes=0 up_ms=")
           && g_ctext_n - from <= strlen(expected) + 192u, "clock and status during RF work: %s", g_ctext + from);
     rf_status_c0(RF_C0_HOST_READER, 0u);
     cline("/status\n/tag start ntag 0\n");
     crun_c0_busy(10u);
-    CHECK(ctext_has("/status\r\n/status mode=reader lock=none pers=0 ") &&
-          ctext_has("/tag start ntag 0\r\n/tag busy\r\n"), "a held field excludes console tag start");
+    CHECK(ctext_has("/status\r\nstatus mode=reader lock=none pers=0 ") &&
+          ctext_has("/tag start ntag 0\r\ntag busy\r\n"), "a held field excludes console tag start");
     rf_status_c0(RF_C0_TAG, RF_PERS_PN532);
     cline("tag status\ntag start ntag 0\n/tag stop\n");
     crun_c0_busy(10u);
-    CHECK(ctext_has("tag status\r\n/tag mode=0x0000 record=0 active=0 busy=1\r\n"
-                    "tag start ntag 0\r\n/tag busy\r\n/tag stop\r\n/tag busy\r\n") &&
+    CHECK(ctext_has("tag status\r\ntag mode=0x0000 record=0 active=0 busy=1\r\n"
+                    "tag start ntag 0\r\ntag busy\r\n/tag stop\r\ntag busy\r\n") &&
           !rf_mb_req_count(RF_LANE_REQ), "PN532 target is not a file emulation session");
     rf_status_c0(RF_C0_IDLE, 0u);
-    exchange("/log status\n", "/log status\r\n/log off\r\n");
-    exchange("/log on\n/log on\n", "/log on\r\n/log on\r\n/log on\r\n/log on\r\n");
-    exchange("/log  status \n", "/log  status \r\n/log on\r\n");
-    exchange("/log invalid\n", "/log invalid\r\n/err\r\n");
+    exchange("/log status\n", "/log status\r\nlog off\r\n");
+    exchange("/log on\n/log on\n", "/log on\r\nlog on\r\n/log on\r\nlog on\r\n");
+    exchange("/log  status \n", "/log  status \r\nlog on\r\n");
+    exchange("/log invalid\n", "/log invalid\r\nerr\r\n");
     CHECK(usb_cdc_log_on(), "invalid log argument has no effect");
-    exchange("/log off\n/log off\n", "/log off\r\n/log off\r\n/log off\r\n/log off\r\n");
+    exchange("/log off\n/log off\n", "/log off\r\nlog off\r\n/log off\r\nlog off\r\n");
     cline("/help stats\nhelp usb\n/help tag\n");
     crun(40u);
-    CHECK(ctext_has("  stats <group>") && ctext_has("  msc sync") && ctext_has("  rgb level") &&
+    CHECK(ctext_has("  stats <group>") && ctext_has("  msc sync") && ctext_has("  rgb level") && ctext_has("  rgb speed") &&
           ctext_has("  tag start <type> <record>") &&
           ctext_has("ntag 0x0403 1024 ISO14A/NTAG21X.BIN") &&
           ctext_has("felica 0x0430 402 FeliCa Lite-S/FELICA.BIN") &&
@@ -974,13 +1064,13 @@ static void sc_msc(void)
     uint16_t len = 0;
     CHECK(usb_desc_msc_enabled() && usb_desc_config(&len) != (const uint8_t *)0 && len == 98u,
           "MSC on at boot");
-    exchange("/msc\r\n", "/msc\r\n/msc on\r\n");
-    exchange("/msc status\n", "/msc status\r\n/msc enabled=1 storage_ready=1 ejected=0 dirty=0 pending=0\r\n");
+    exchange("/msc\r\n", "/msc\r\nmsc on\r\n");
+    exchange("/msc status\n", "/msc status\r\nmsc enabled=1 storage_ready=1 ejected=0 dirty=0 pending=0\r\n");
     const uint32_t syncs = usb_msc_stats()->syncs;
-    exchange("/msc sync\n", "/msc sync\r\n/msc synced\r\n");
-    exchange("/msc sync extra\n", "/msc sync extra\r\n/err\r\n");
+    exchange("/msc sync\n", "/msc sync\r\nmsc synced\r\n");
+    exchange("/msc sync extra\n", "/msc sync extra\r\nerr\r\n");
     CHECK(usb_msc_stats()->syncs == syncs + 1u, "exactly one explicit sync");
-    exchange("/msc toggle\r\n", "/msc toggle\r\n/msc off\r\n");
+    exchange("/msc toggle\r\n", "/msc toggle\r\nmsc off\r\n");
     CHECK(!usb_desc_msc_enabled() && usb_desc_config(&len) != (const uint8_t *)0 && len == 75u,
           "MSC off: CDC-only descriptor");
     crun(10u);
@@ -994,13 +1084,13 @@ static void sc_msc(void)
     mtu_dtr(true);
     crun(1100u);                                 /* flash start gate re-opens after the new mount */
     CHECK(tud_cdc_connected(), "CDC port open after the re-enumeration");
-    exchange("/ver\r\n", "/ver\r\n/ver rf2040 m3 2E8A:000A default\r\n");
-    exchange("/msc\r\n", "/msc\r\n/msc off\r\n");
-    exchange("/msc off\r\n", "/msc off\r\n/msc off\r\n");
+    exchange("/ver\r\n", "/ver\r\nver rf2040 m3 2E8A:000A default\r\n");
+    exchange("/msc\r\n", "/msc\r\nmsc off\r\n");
+    exchange("/msc off\r\n", "/msc off\r\nmsc off\r\n");
     crun(150u);
     CHECK(mtu.disconnects == 1u, "already off: no second re-enumeration");
-    exchange("/msc bogus\r\n", "/msc bogus\r\n/err\r\n");
-    exchange("/msc toggle\r\n", "/msc toggle\r\n/msc on\r\n");
+    exchange("/msc bogus\r\n", "/msc bogus\r\nerr\r\n");
+    exchange("/msc toggle\r\n", "/msc toggle\r\nmsc on\r\n");
     CHECK(usb_desc_msc_enabled() && usb_desc_config(&len) != (const uint8_t *)0 && len == 98u,
           "MSC on: full descriptor");
     crun(150u);
@@ -1010,10 +1100,10 @@ static void sc_msc(void)
     mtu_plug_mount();
     mtu_dtr(true);
     crun(1100u);
-    exchange("/msc on\r\n", "/msc on\r\n/msc on\r\n");
+    exchange("/msc on\r\n", "/msc on\r\nmsc on\r\n");
     crun(150u);
     CHECK(mtu.disconnects == 2u && mtu.connects == 2u, "already on: no second re-enumeration");
-    exchange("/msc toggle\r\n", "/msc toggle\r\n/msc off\r\n");
+    exchange("/msc toggle\r\n", "/msc toggle\r\nmsc off\r\n");
     CHECK(!usb_desc_msc_enabled(), "/msc toggle flips off");
 }
 
@@ -1030,7 +1120,7 @@ static void sc_words_tx(void)
         [RF_C0_TAG] = "emulate",
         [RF_C0_FLASH] = "flash", [RF_C0_SNIFF] = "sniff", [RF_C0_IDLE] = "idle",
     };
-    char info[160];
+    char info[192];
     for (unsigned i = sizeof modes / sizeof modes[0]; i-- > 0u;) {
         const uint32_t from = mtu.host_in_n;
         rf_status_c0((uint8_t)i, 0u);
@@ -1038,11 +1128,11 @@ static void sc_words_tx(void)
         crun_c0_busy(5u);   /* publish a mode for core1 without core0 stepping back to idle */
 #if RF2040_READER_CMD
         /* docs/reader-console.md §3: reader=usb while core0 reports the console's session (RF_C0_READER) */
-        (void)snprintf(info, sizeof info, "info\r\nok fw=rf2040-m3-r%u mode=%s keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime=%s reader=%s "
+        (void)snprintf(info, sizeof info, "info\r\nok fw=rf2040-m3-r%u version=" RF2040_FW_VERSION " mode=%s keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime=%s reader=%s "
                        "console=partial\r\n", (unsigned)RF_SYS_PER_FC, modes[i], aime,
                        i == RF_C0_READER ? "usb" : "none");
 #else
-        (void)snprintf(info, sizeof info, "info\r\nok fw=rf2040-m3-r%u mode=%s keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime=%s console=partial\r\n",
+        (void)snprintf(info, sizeof info, "info\r\nok fw=rf2040-m3-r%u version=" RF2040_FW_VERSION " mode=%s keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime=%s console=partial\r\n",
                        (unsigned)RF_SYS_PER_FC, modes[i], aime);
 #endif
         CHECK(mtu.host_in_n == from + strlen(info) && !memcmp(mtu.host_in + from, info, strlen(info)),
@@ -1084,7 +1174,7 @@ static void sc_words_tx(void)
 static void sc_pending(void)
 {
     uboot(0u, 0u);
-    exchange("/log\n", "/log\r\n/log on\r\n");
+    exchange("/log\n", "/log\r\nlog on\r\n");
     (void)rf_log_write("partial", 7);
     crun(20u);
     CHECK(ctext_has("# partial"), "an unfinished diagnostic reached the host");
@@ -1113,7 +1203,7 @@ static void sc_pending(void)
     crun(30u);
     CHECK(mtu.host_in_n == from + 15u && !memcmp(mtu.host_in + from, "ping\r\nok pong\r\n", 15u),
           "a late /sniff reply never reaches the new client");
-    exchange("/sniff\n", "/sniff\r\n/sniff off\r\n");
+    exchange("/sniff\n", "/sniff\r\nsniff off\r\n");
 }
 
 /* Use Diagnose's communication-line echo to prove that every byte, including NUL and E0, reaches
@@ -1167,7 +1257,7 @@ static void sniff_tx_outstanding(void)
     rf_sniff_ring_t *r = rf_dispatch_sniff_ring();
     CHECK(rf_sniff_ring_init(r, rbuf, sizeof rbuf), "outstanding: sniff ring");
     rf_dispatch_sniff_ring_set(true);
-    for (unsigned k = 0; k < 32u; k++) {        /* one fetch, 800 B of text */
+    for (unsigned k = 0; k < 32u; k++) {        /* one fetch, 768 B of text */
         rf_sniff_rec_t h = { 0x1000u + k, 0x03u, 1u, 0u };
         (void)rf_sniff_rec_put(r, &h, (const uint8_t *)0, (const uint8_t *)0);
     }
@@ -1196,14 +1286,14 @@ static void sniff_tx_outstanding(void)
 static void sc_sniff_tx(void)
 {
     uboot(0u, 0u);
-    /* the reviewer's probe: 144-bit records (29 B, 71 B of text), five pipelined fetches */
+    /* the reviewer's probe: 144-bit records (29 B, 70 B of text), five pipelined fetches */
     sniff_tx_case("144-bit", 144u, 32u, 5u, false);
-    /* the densest text: header-only records (8 B -> 25 B of text, 800 B per 256 B fetch) */
+    /* the densest text: header-only records (8 B -> 24 B of text, 768 B per 256 B fetch) */
     sniff_tx_case("header-only", 0u, 128u, 6u, false);
     /* with the /log mirror writing into the same TX ring meanwhile */
     cline("/log\r\n");
     crun(5u);
-    CHECK(ctext_has("/log on\r\n"), "/log on");
+    CHECK(ctext_has("log on\r\n"), "/log on");
     sniff_tx_case("header-only + /log", 0u, 128u, 6u, true);
     sniff_tx_case("8-bit + /log", 8u, 96u, 6u, true);
     sniff_tx_outstanding();
@@ -1212,19 +1302,19 @@ static void sc_sniff_tx(void)
 /* M3-S7c /stats (usb_cdc.c header, rf_stats.h): the dump's exact text; a host that stops reading (every
  * line delivered whole, in order, none dropped, the next console line held until the end); a DTR drop
  * while core0 still owns the lent buffer (its late answer consumed silently, the next line waits for it);
- * a DTR drop mid-dump (abandoned, the next /stats complete); "/stats busy" with the request lane full. */
+ * a DTR drop mid-dump (abandoned, the next /stats complete); "stats busy" with the request lane full. */
 static char g_sexp[16384];
 static const char *stats_expect(unsigned nf)
 {
-    int k = snprintf(g_sexp, sizeof g_sexp, "/stats\r\n/stats c0 none\r\n");
+    int k = snprintf(g_sexp, sizeof g_sexp, "/stats\r\nstats c0 none\r\n");
     for (unsigned i = 0; i < nf; i++) {
-        k += snprintf(g_sexp + k, sizeof g_sexp - (size_t)k, "/stats f%02u", i);
+        k += snprintf(g_sexp + k, sizeof g_sexp - (size_t)k, "stats f%02u", i);
         for (unsigned j = 0; j < 16u; j++)
             k += snprintf(g_sexp + k, sizeof g_sexp - (size_t)k, " counter_k_%02u=%u", j, 1000u * i + j);
         k += snprintf(g_sexp + k, sizeof g_sexp - (size_t)k, "\r\n");
     }
     (void)snprintf(g_sexp + k, sizeof g_sexp - (size_t)k,
-                   "/stats stack c0_used=1200 c0_size=4096 c1_used=900 c1_size=2048\r\n/stats end\r\n");
+                   "stats stack c0_used=1200 c0_size=4096 c1_used=900 c1_size=2048\r\nstats end\r\n");
     return g_sexp;
 }
 static unsigned count_from(uint32_t from, const char *s)
@@ -1247,15 +1337,15 @@ static void sc_stats(void)
     CHECK(strcmp(&g_ctext[from], stats_expect(3u)) == 0, "/stats: the dump\n%s", &g_ctext[from]);
     CHECK(usb_cdc_stats()->cmds == cmds0 + 1u, "one console command");
     exchange("/stats unknown\n/stats tag extra\n/stats toolong\n",
-             "/stats unknown\r\n/err\r\n/stats tag extra\r\n/err\r\n/stats toolong\r\n/err\r\n");
-    exchange("/stats reader\n", "/stats reader\r\n/stats c0 none\r\n/stats end\r\n");
-    exchange("/stats  stack \n", "/stats  stack \r\n/stats stack c0_used=1200 c0_size=4096 c1_used=900 c1_size=2048\r\n/stats end\r\n");
+             "/stats unknown\r\nerr\r\n/stats tag extra\r\nerr\r\n/stats toolong\r\nerr\r\n");
+    exchange("/stats reader\n", "/stats reader\r\nstats c0 none\r\nstats end\r\n");
+    exchange("/stats  stack \n", "/stats  stack \r\nstats stack c0_used=1200 c0_size=4096 c1_used=900 c1_size=2048\r\nstats end\r\n");
     from = g_ctext_n;
-    cline("/stats f02\nping\n");
+    cline("stats f02\nping\n");
     crun_c0_busy(20u);
-    CHECK(count_from(from, "/stats f02 counter_k_00=2000") == 1u &&
-          count_from(from, "/stats end\r\nping\r\nok pong\r\n") == 1u &&
-          count_from(from, "/stats c0") == 0u && !rf_mb_req_count(RF_LANE_REQ),
+    CHECK(count_from(from, "stats f02 counter_k_00=2000") == 1u &&
+          count_from(from, "stats end\r\nping\r\nok pong\r\n") == 1u &&
+          count_from(from, "stats c0") == 0u && !rf_mb_req_count(RF_LANE_REQ),
           "local group never waits for a busy RF core and typed-ahead input stays ordered");
 
     /* 2. the host stops reading: 20 groups (~6.9 KB) through the 1 KB ring; "/ver" typed behind it */
@@ -1265,14 +1355,14 @@ static void sc_stats(void)
     mtu.host_reads = false;
     cline("/stats\r\n/ver\r\n");
     crun(50u);
-    CHECK(count_from(from, "/stats end") == 0u && count_from(from, "/ver") == 0u, "host not reading: dump waits");
+    CHECK(count_from(from, "stats end") == 0u && count_from(from, "/ver") == 0u, "host not reading: dump waits");
     mtu.host_reads = true;
     crun(200u);
     g_ctext[g_ctext_n] = 0;
     const char *e = stats_expect(20u);
     CHECK(strncmp(&g_ctext[from], e, strlen(e)) == 0, "backpressure: every line whole, in order (%u B)",
           (unsigned)(g_ctext_n - from));
-    CHECK(strncmp(&g_ctext[from + strlen(e)], "/ver\r\n/ver rf2040", 17) == 0, "/ver answered after /stats end");
+    CHECK(strncmp(&g_ctext[from + strlen(e)], "/ver\r\nver rf2040", 16) == 0, "/ver answered after /stats end");
     CHECK(usb_cdc_stats()->tx_dropped == drop0, "nothing dropped (+%u)", (unsigned)(usb_cdc_stats()->tx_dropped - drop0));
 
     /* 3. DTR drop while the op is outstanding (core0 busy) */
@@ -1288,7 +1378,7 @@ static void sc_stats(void)
     crun_c0_busy(5u);
     CHECK(count_from(from, "/ver") == 0u, "the next line waits for core0's answer (lent buffer)");
     crun(20u);
-    CHECK(count_from(from, "/stats") == 0u && count_from(from, "/ver rf2040") == 1u,
+    CHECK(count_from(from, "/stats") == 0u && count_from(from, "ver rf2040") == 1u,
           "the late answer consumed silently, then /ver");
 
     /* 4. DTR drop mid-dump: abandoned (the rest is never formatted, so nothing is counted as dropped) */
@@ -1303,7 +1393,7 @@ static void sc_stats(void)
     mtu.host_reads = true;
     mtu_dtr(true);
     crun(50u);
-    CHECK(count_from(from, "/stats end") == 0u && usb_cdc_stats()->tx_dropped == drop4,
+    CHECK(count_from(from, "stats end") == 0u && usb_cdc_stats()->tx_dropped == drop4,
           "the dump abandoned at the DTR drop (tx_dropped +%u)", (unsigned)(usb_cdc_stats()->tx_dropped - drop4));
     from = g_ctext_n;
     g_fake_n = 2u;
@@ -1312,7 +1402,7 @@ static void sc_stats(void)
     g_ctext[g_ctext_n] = 0;
     CHECK(strcmp(&g_ctext[from], stats_expect(2u)) == 0, "the next /stats complete\n%s", &g_ctext[from]);
 
-    /* 5. the request lane full: "/stats busy" */
+    /* 5. the request lane full: "stats busy" */
     unsigned filled = 0;
     for (;;) {
         rf_req_t rq = { (uint8_t)RF_OP_STATS, (uint8_t)RF_SRC_CDC, rf_mb_next_seq(RF_SRC_CDC), { 0u, 0u, 0u },
@@ -1323,7 +1413,7 @@ static void sc_stats(void)
     from = g_ctext_n;
     cline("/stats\r\n");
     crun_c0_busy(5u);
-    CHECK(filled > 0u && count_from(from, "/stats busy\r\n") == 1u && count_from(from, "/stats c0") == 0u,
+    CHECK(filled > 0u && count_from(from, "stats busy\r\n") == 1u && count_from(from, "stats c0") == 0u,
           "lane full (%u): /stats busy", filled);
     crun(50u);                                  /* core0 rejects the fillers (CDC responses of no session) */
     from = g_ctext_n;
@@ -1338,7 +1428,7 @@ static void sc_stats(void)
      *    FIFO) before the host reads again; without the reservation the mirror fills all of it first. */
     cline("/log\r\n");
     crun(5u);
-    CHECK(count_from(from, "/log on\r\n") == 1u, "/log on");
+    CHECK(count_from(from, "log on\r\n") == 1u, "/log on");
     g_fake_n = 2u;
     from = g_ctext_n;
     const uint32_t drop6 = usb_cdc_stats()->tx_dropped, log6 = usb_cdc_stats()->log_bytes;
@@ -1355,20 +1445,20 @@ static void sc_stats(void)
     mtu.host_reads = true;
     crun(100u);
     g_ctext[g_ctext_n] = 0;
-    const char *f0 = strstr(&g_ctext[from], "/stats f00 ");
+    const char *f0 = strstr(&g_ctext[from], "stats f00 ");
     const char *f0e = f0 != (const char *)0 ? strstr(f0, "\r\n") : (const char *)0;
     CHECK(f0e != (const char *)0 && (uint32_t)(f0e + 2 - &g_ctext[from]) <= 1024u + 512u,
           "the first group line was queued before the host read again (ends at %d)",
           f0e != (const char *)0 ? (int)(f0e + 2 - &g_ctext[from]) : -1);
-    CHECK(count_from(from, "/stats f01 ") == 1u && count_from(from, "/stats stack ") == 1u &&
-              count_from(from, "/stats end\r\n") == 1u && usb_cdc_stats()->tx_dropped == drop6,
+    CHECK(count_from(from, "stats f01 ") == 1u && count_from(from, "stats stack ") == 1u &&
+              count_from(from, "stats end\r\n") == 1u && usb_cdc_stats()->tx_dropped == drop6,
           "with the mirror: the whole dump, nothing dropped (+%u)", (unsigned)(usb_cdc_stats()->tx_dropped - drop6));
 
     /* 7. the oversized hook group is skipped, not waited for (D-S7c.6), with the host not reading: 4 fake
-     *    groups plus echo put 1247 B through the "stack" line into the 1536 B the device holds (each fake
-     *    line was written with >= 396 B free), leaving 289 B: the end line (12 B) fits, the oversized group's worst
-     *    case (544 B) never would. The dump must finish (the console then reads "/ver") before the host
-     *    reads; a printer that waits for 544 B free stalls until the host reads. */
+     *    groups plus echo put 1241 B through the "stack" line into the 1536 B the device holds (each fake
+     *    line was written with >= 395 B free), leaving 295 B: the end line (11 B) fits, the oversized group's worst
+     *    case (543 B) never would. The dump must finish (the console then reads "/ver") before the host
+     *    reads; a printer that waits for 543 B free stalls until the host reads. */
     mtu_dtr(false);                             /* /log off (a DTR edge, §6.2) */
     crun(2u);
     mtu_dtr(true);
@@ -1387,8 +1477,8 @@ static void sc_stats(void)
     crun(100u);
     g_ctext[g_ctext_n] = 0;
     const char *e7 = stats_expect(4u);
-    CHECK(strlen(e7) == 1259u && strncmp(&g_ctext[from], e7, strlen(e7)) == 0 &&
-              strncmp(&g_ctext[from + strlen(e7)], "/ver\r\n/ver rf2040", 17) == 0 && usb_cdc_stats()->tx_dropped == drop7,
+    CHECK(strlen(e7) == 1252u && strncmp(&g_ctext[from], e7, strlen(e7)) == 0 &&
+              strncmp(&g_ctext[from + strlen(e7)], "/ver\r\nver rf2040", 16) == 0 && usb_cdc_stats()->tx_dropped == drop7,
           "then the whole dump (%u B), /ver after it, nothing dropped", (unsigned)strlen(e7));
 }
 
@@ -1461,7 +1551,7 @@ static void sc_aime_cdc(void)
     CHECK(mtu.host_in_n == 0u, "no response to invalid frames");
     cline("/ver\r\n/log\r\n");
     crun(5u);
-    CHECK(ctext_has("/ver rf2040") && usb_cdc_log_on(), "console still available after timeout");
+    CHECK(ctext_has("ver rf2040") && usb_cdc_log_on(), "console still available after timeout");
     acheck(AIME_CMD_FW_VERSION, NULL, 0, 0, &fw, 1);
     CHECK(!usb_cdc_log_on(), "no log mirror mixed into Aime replies");
     const unsigned from = mtu.host_in_n;
@@ -1484,7 +1574,7 @@ static void sc_aime_cdc(void)
     crun_c0_busy(2u);
     cline("/ver\n");
     crun(30u);
-    CHECK(!g_field && count_from(old, "/ver rf2040") == 1u && mtu.host_in[old] == '/',
+    CHECK(!g_field && count_from(old, "ver rf2040") == 1u && mtu.host_in[old] == '/',
           "no stale response after DTR, field off and console ready");
     /* Both an E0 and a console line can occur inside the very first PN532 frame. */
     CHECK(CCMD(ans, 50u, "PN532 containing E0", 0xd4, 0x00, 0x00, 0xe0, 0x18, '\n', '/', 'v', 'e', 'r', '\n') == 11u &&
@@ -1566,7 +1656,7 @@ static void sc_aime_flow(void)
     crun_c0_busy(2u);
     cline("/ver\n");
     crun(30u);
-    CHECK(ctext_has("/ver rf2040") && !g_field, "close retried after credit returned");
+    CHECK(ctext_has("ver rf2040") && !g_field, "close retried after credit returned");
 }
 #else
 static void sc_aime_off(void)
@@ -1590,7 +1680,7 @@ static const char *since(uint32_t from)
 }
 static void info_expect(char *b, size_t n, const char *mode, const char *reader)
 {
-    (void)snprintf(b, n, "info\r\nok fw=rf2040-m3-r%u mode=%s keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime=%s reader=%s console=partial\r\n",
+    (void)snprintf(b, n, "info\r\nok fw=rf2040-m3-r%u version=" RF2040_FW_VERSION " mode=%s keys=none hw=rf2040 carrier=" RF_CARRIER_NAME " aime=%s reader=%s console=partial\r\n",
                    (unsigned)RF_SYS_PER_FC, mode,
 #if RF2040_AIME_CMD
                    "on",
@@ -1723,7 +1813,7 @@ static void sc_reader_paced(void)
     CHECK(frd.steps == 1u + 6u + 1u && usb_cdc_stats()->tx_dropped == drop0 && job_wiped(), "6 steps, nothing dropped");
 
     /* the mirror writes while steps are outstanding (core0 busy) and the host is not reading */
-    exchange("/log\r\n", "/log\r\n/log on\r\n");
+    exchange("/log\r\n", "/log\r\nlog on\r\n");
     from = g_ctext_n;
     const uint32_t log0 = usb_cdc_stats()->log_bytes, drop1 = usb_cdc_stats()->tx_dropped;
     mtu.host_reads = false;
@@ -2152,12 +2242,18 @@ static void sc_rd_watch(void)
     uboot(0u, 0u);
     exchange("reader watch q\n", "reader watch q\r\nerr parse\r\n");
     exchange("reader watch\n", "reader watch\r\nerr reader-closed\r\n");
+    CHECK(g_reader_led == RF_LED_ERROR, "closed reader red");
+    exchange("rgb reader off\n", "rgb reader off\r\nrgb reader=off\r\n");
+    exchange("reader poll\n", "reader poll\r\nerr reader-closed\r\n");
+    CHECK(g_reader_led == RF_LED_RESTORE, "bench override");
+    exchange("rgb reader on\n", "rgb reader on\r\nrgb reader=on\r\n");
     exchange("reader open\n", "reader open\r\nok mode=reader\r\n");
     /* Type B silence, then stop split across packets. A repeat has no LF. */
     rd_exchange("reader watch b\r\n", "reader watch b\r\nok cards=0 x1\rok cards=0 x2", 300u);
     exchange("\t", "");  /* neither a stop nor a menu over the live display */
     exchange("reader st", "");
     exchange("op\r\n", "\r\nok stopped\r\nreader stop\r\nok\r\n");
+    CHECK(g_reader_led == RF_LED_RESTORE, "reader colour RESTORE");
     const unsigned stopped = rd_reqs();
     crun(400u);
     CHECK(rd_reqs() == stopped, "no polling after stop");
@@ -2171,10 +2267,12 @@ static void sc_rd_watch(void)
     const uint32_t from = g_ctext_n;
     cline("reader watch a\n");
     crun(650u);
+    CHECK(g_reader_led == RF_LED_CARD, "reader colour CARD");
     CHECK(count_from(from, "card tech=ultralight") == 1 && count_from(from, "\rok cards=1 x2") == 1,
           "repeated UID printed once with an updating status");
     g_card = false;
     crun(650u);
+    CHECK(g_reader_led == RF_LED_SCANNING, "reader colour SCANNING");
     CHECK(count_from(from, "\r\nok cards=0 x1") == 1 && count_from(from, "\rok cards=0 x2") == 1,
           "removal keeps the previous UID and updates empty scans");
     g_card = true;
@@ -2182,6 +2280,7 @@ static void sc_rd_watch(void)
     CHECK(count_from(from, "card tech=ultralight") == 2, "same card after removal is a fresh arrival");
     exchange("\003", "\r\nok stopped\r\n");
     exchange("reader poll a\n", "reader poll a\r\n" RD_NTAG_CARD);
+    CHECK(g_reader_led == RF_LED_CARD, "reader colour CARD");
     const unsigned before_tab = rd_reqs();
     exchange("rea\tcl\t", "reader close ");
     CHECK(g_field && rd_reqs() == before_tab, "completing close leaves the active reader alone");
@@ -2209,6 +2308,7 @@ static void sc_rd_watch(void)
     const uint32_t pending_from = g_ctext_n;
     cline("reader watch f\n");
     crun_c0_busy(5u);
+    CHECK(g_reader_led == RF_LED_SCANNING, "reader colour SCANNING");
     CHECK(rf_mb_req_count(RF_LANE_REQ) == 1u, "watch outstanding");
     cline("\003");
     crun_c0_busy(5u);
@@ -2220,6 +2320,7 @@ static void sc_rd_watch(void)
     crun(300u);
     mtu_dtr(false);
     crun(50u);
+    CHECK(g_reader_led == RF_LED_RESTORE, "reader colour RESTORE");
     CHECK(!g_field && !usb_cdc_stats()->tx_dropped, "watch disconnect releases the field without drops");
     mtu_dtr(true);
     crun(300u);
@@ -2428,8 +2529,10 @@ static void sc_rd_ntag(void)
     CHECK(usb_cdc_stats()->tx_dropped == drop0, "nothing dropped");
     exchange("reader mblk 4 a FFFFFFFFFFFF\r\n", "reader mblk 4 a FFFFFFFFFFFF\r\nerr not-mifare\r\n");
     exchange("reader fpoll FFFF\r\n", "reader fpoll FFFF\r\nerr no-card\r\n");     /* no FeliCa card in the field */
+    CHECK(g_reader_led == RF_LED_ERROR, "failed fpoll red");
     exchange("reader fblk 0\r\n", "reader fblk 0\r\nerr not-felica\r\n");          /* ... but an NFC-A card */
     rd_exchange("reader vinv\r\n", "reader vinv\r\nok tags=0\r\n", 200u);           /* no ISO 15693 tag */
+    CHECK(g_reader_led == RF_LED_SCANNING, "empty inventory white");
     exchange("reader stop\r\n", "reader stop\r\nok\r\n");
     exchange("reader upage 256\r\n", "reader upage 256\r\nerr parse\r\n");
     exchange("reader fwblk 1 00\r\n", "reader fwblk 1 00\r\nerr unsupported\r\n");
@@ -2466,7 +2569,7 @@ static void sc_rd_uart(void)
     const uint32_t from = g_ctext_n;
     cline("/status\r\n");
     crun(30u);
-    CHECK(strstr(since(from), "/status mode=reader lock=uart pers=0 ") != NULL,
+    CHECK(strstr(since(from), "status mode=reader lock=uart pers=0 ") != NULL,
           "status after UART selection: %s", since(from));
     exchange("reader poll\r\n", "reader poll\r\nerr reader-closed\r\n");
     exchange("reader upage 0\r\n", "reader upage 0\r\nerr reader-closed\r\n");
@@ -2672,6 +2775,7 @@ static void sc_rd_iso15693(void)
     rd_exchange("reader vinv\r\n", want, 200u);
     (void)snprintf(want, sizeof want, "reader poll v\r\ntag uid=%s dsfid=00\r\nok tags=1\r\n", uid);
     rd_exchange("reader poll v\r\n", want, 200u);
+    CHECK(g_reader_led == RF_LED_CARD, "reader colour CARD");
     const uint32_t watch_from = g_ctext_n;
     cline("reader watch v\n");
     crun(650u);
@@ -2786,6 +2890,48 @@ static void sc_rd_aime(void)
 #endif
 #endif
 
+static void sc_history(void)
+{
+    uboot(0u, 0u);
+    exchange("\033[A\033[B", "");
+    for (unsigned i = 0; i < 6; i++) {
+        char cmd[16], expected[32];
+        snprintf(cmd, sizeof cmd, "ping %u\n", i);
+        snprintf(expected, sizeof expected, "ping %u\r\nok pong\r\n", i);
+        exchange(cmd, expected);
+    }
+    exchange("pi\033", "pi");
+    exchange("[", "");
+    exchange("A", "\r\033[2Kping 5");
+    exchange("\033OA\033[B\033OB", "\r\033[2Kping 4\r\033[2Kping 5\r\033[2Kpi");
+    exchange("\033[A\033[A\033[A\033[A\033[A\033[A",
+             "\r\033[2Kping 5\r\033[2Kping 4\r\033[2Kping 3\r\033[2Kping 2\r\033[2Kping 1");
+    exchange("\b9\n", "\b \b9\r\nok pong\r\n");
+    exchange("\033[A\n", "\r\033[2Kping 9\r\nok pong\r\n");
+#if RF2040_READER_CMD && FWTEST_READER_REAL
+    exchange("reader mblk 1 a 112233445566\n", "reader mblk 1 a 112233445566\r\nerr reader-closed\r\n");
+    exchange("\033[A", "\r\033[2Kreader mblk 1 a 112233445566");
+#endif
+    mtu_dtr(false);
+    crun(5u);
+    mtu_dtr(true);
+    crun(5u);
+    exchange("\033[A\n", "\r\n");
+    exchange("ping\n", "ping\r\nok pong\r\n");
+    const uint32_t start = mtu.host_in_n;
+    mtu.host_reads = false;
+    for (unsigned i = 0; i < 150; i++) cline("\033[A\033[B");
+    crun(50u);
+    CHECK(mtu.rx_head != mtu.rx_tail, "history backpressure");
+    mtu.host_reads = true;
+    crun(300u);
+    static const char redraw[] = "\r\033[2Kping\r\033[2K";
+    CHECK(mtu.host_in_n == start + 150u * (sizeof redraw - 1u) && !usb_cdc_stats()->tx_dropped,
+          "history retries never lose or duplicate a redraw");
+    for (unsigned i = 0; i < 150; i++)
+        CHECK(!memcmp(mtu.host_in + start + i * (sizeof redraw - 1u), redraw, sizeof redraw - 1u), "history pair %u", i);
+}
+
 static void sc_tab(void)
 {
     uboot(0u, 0u);
@@ -2793,10 +2939,10 @@ static void sc_tab(void)
     exchange("\t", "ng ");
     CHECK(!usb_cdc_stats()->lines, "completion does not submit input");
     exchange("\b\177g\r\n", "\b \b\b \bg\r\nok pong\r\n");
-    exchange("  /rg\t  gr\t\n", "  /rgb   green \r\n/rgb r=0 g=255 b=0\r\n");
+    exchange("  /rg\t  gr\t\n", "  /rgb   green \r\nrgb r=0 g=255 b=0\r\n");
     exchange("st\t\t", "stat\r\nstatus stats\r\nstat");
     exchange("s\tread\t", "s reader ");
-    exchange("\n", "\r\n/stats c0 none\r\n/stats end\r\n");
+    exchange("\n", "\r\nstats c0 none\r\nstats end\r\n");
     exchange("ta\tstar\tm\t\t", "tag start mf1-\r\nmf1-4b1k mf1-7b1k mf1-4b4k mf1-7b4k\r\ntag start mf1-");
     exchange("4b1\t", "4b1k ");
     mtu_dtr(false);
@@ -2805,7 +2951,7 @@ static void sc_tab(void)
     crun(5u);
     exchange("pi\t\n", "ping \r\nok pong\r\n");
     exchange("xx\t\n", "xx\r\nerr unsupported\r\n");
-    exchange("//pi\t\n/ pi\t\n", "//pi\r\n/err\r\n/ pi\r\n/err\r\n");
+    exchange("//pi\t\n/ pi\t\n", "//pi\r\nerr\r\n/ pi\r\nerr\r\n");
     exchange("p\001i\t\n", "pi\r\nerr unsupported\r\n");
 
     char line[161];
@@ -2845,7 +2991,7 @@ static void sc_tab(void)
     CHECK(mtu.rx_head != mtu.rx_tail, "tab menus backpressure RX");
     mtu.host_reads = true;
     crun(400u);
-    static const char expect[] = "log o\r\non off\r\nlog off \r\n/log off\r\n";
+    static const char expect[] = "log o\r\non off\r\nlog off \r\nlog off\r\n";
     const unsigned len = sizeof expect - 1u;
     CHECK(mtu.host_in_n == from + 120u * len && !usb_cdc_stats()->tx_dropped, "tab output complete");
     for (unsigned i = 0; i < 120u; i++)
@@ -2856,7 +3002,8 @@ static void sc_tab(void)
 #include "arcade_test.inc"
 #endif
 static const sc_t g_usb_sc[] = {
-    { "tab", sc_tab },
+    { "touch", sc_touch },
+    { "history", sc_history }, { "tab", sc_tab },
 #if RF2040_ARCADE
     { "arcade_cancel", sc_arcade_cancel }, { "arcade_flow", sc_arcade_flow },
     { "arcade_legacy", sc_arcade_legacy }, { "arcade", sc_arcade }, { "arcade_v", sc_arcade_v }, { "arcade_switch", sc_arcade_switch },

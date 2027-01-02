@@ -23,6 +23,9 @@ typedef enum {
 #if RF2040_CARRIER_V1_0_0
 /* Core0 reports the reader field session even during a bench override. */
 bool rf_leds_reader_hold(bool on);
+/* Core0 offers a gap while the console reader is idle. Retry closing
+ * before taking another request if a status frame is still on the wire. */
+bool rf_leds_reader_gap(bool idle);
 /* Core1 only. Defer RGB frames during reader sessions by default. */
 bool rf_leds_hold_enabled(void);
 /* Core1 bench pattern, expires after 15 seconds. The completed FIFO
@@ -36,12 +39,24 @@ void rf_leds_set_hold_enabled(bool enabled);
 uint8_t rf_leds_budget_ma(void);
 bool rf_leds_set_budget_ma(uint8_t ma);
 #endif
+/* Core1 console overlay. Clearing it restores the panel colour or effect. */
+typedef enum { RF_LED_RESTORE, RF_LED_SCANNING, RF_LED_CARD, RF_LED_ERROR } rf_reader_led_t;
+void rf_leds_reader(rf_reader_led_t state);
 void rf_leds_init(void);   /* idempotent; all roles off, panel off */
 void rf_led_set(rf_led_t led, bool on);
 void rf_led_toggle(rf_led_t led);
 /* Whole-panel colour (0..255 per channel; 0,0,0 = off). Roles keep working
  * on top: while any role is on the whole panel shows that role's colour. */
 void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b);
+/* Core1 animations. Breathe, chase and wave use the supplied colour. */
+typedef enum { RF_LED_STATIC = 0, RF_LED_BREATHE = 1, RF_LED_CYCLE = 2,
+               RF_LED_CHASE = 3, RF_LED_WAVE = 4, RF_LED_RAINBOW = 5 } rf_led_effect_t;
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b);
+/* Underlying panel, excluding temporary reader and self-test frames. */
+rf_led_effect_t rf_leds_get_effect(uint8_t rgb[3]);
+/* Live animation rate in percent. Zero pauses without losing phase. */
+void rf_leds_set_speed(uint8_t percent);
+uint8_t rf_leds_speed(void);
 /* Global brightness 0..255 (default 255 = colours as given), applied
  * before budget scaling, including the self-test. A live change redraws
  * the current step without restarting the walk. */

@@ -52,6 +52,7 @@
  *              the host's bytes (before the fix: refused, default card)
  *   park       no TinyUSB callback and no tud_task while core1 is parked for a flash op (all scenarios) */
 #define _DEFAULT_SOURCE
+#include "hal/rf_leds.h"
 #include <stdbool.h>
 #include <stdint.h>
 #include <stdio.h>
@@ -203,8 +204,26 @@ void rf_pers_set_cal_cancel(bool (*cancel)(void)) { (void)cancel; }
 void rf_leds_selftest_start(void) {}
 static uint8_t g_led_level;
 void rf_leds_brightness(uint8_t level) { g_led_level = level; }
+static uint8_t g_led_speed = 100u;
+void rf_leds_set_speed(uint8_t percent) { g_led_speed = percent; }
+uint8_t rf_leds_speed(void) { return g_led_speed; }
 uint8_t rf_leds_level(void) { return g_led_level; }
-void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b) { (void)r; (void)g; (void)b; }
+static rf_led_effect_t g_effect;
+static uint8_t g_rgb[3];
+void rf_leds_panel(uint8_t r, uint8_t g, uint8_t b) { rf_leds_effect(RF_LED_STATIC, r, g, b); }
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
+{
+    g_effect = effect;
+    g_rgb[0] = r;
+    g_rgb[1] = g;
+    g_rgb[2] = b;
+}
+rf_led_effect_t rf_leds_get_effect(uint8_t rgb[3])
+{
+    memcpy(rgb, g_rgb, 3);
+    return g_effect;
+}
+void rf_leds_reader(rf_reader_led_t state) { (void)state; }
 bool rf_leds_step(uint32_t now_us) { (void)now_us; return false; }
 
 /* ---------------------------------------------------------------- the other slices' hooks */
@@ -997,6 +1016,56 @@ static void console_reply(const char *line, const char *expected)
           "CDC %s returned [%.*s]", line, (int)got, mtu.host_in + from);
 }
 
+static void test_rgb_save(void)
+{
+    blank();
+    power_on();
+    mount_open();
+    mtu_dtr(true);
+    run(5u);
+    console_reply("rgb wave #12aB34\n", "rgb wave #12aB34\r\nrgb wave #12aB34\r\n");
+    console_reply("rgb level 57\n", "rgb level 57\r\nrgb level=57\r\n");
+    console_reply("rgb speed 0\n", "rgb speed 0\r\nrgb speed=0\r\n");
+    console_reply("rgb save\n", "rgb save\r\nrgb saved\r\n");
+    CHECK(!mtu.disconnects && usb_desc_msc_enabled() && rm_get(RM_A_SET + 15u) == 57u &&
+          rm_get(RM_A_SET + 26u) == 0xabu, "save updates settings shadow without USB reconnect");
+    CHECK(usb_msc_switch(false) == 0, "a later MSC save keeps RGB");
+    rf_leds_panel(0, 0, 0);
+    rf_leds_set_speed(100);
+    power_on();
+    CHECK(!usb_desc_msc_enabled() && g_effect == RF_LED_WAVE && g_led_speed == 0 && g_led_level == 57 &&
+          g_rgb[0] == 18 && g_rgb[1] == 171 && g_rgb[2] == 52, "boot restores the paused wave");
+    mount_open();
+    mtu_dtr(true);
+    run(5u);
+    console_reply("rgb off\n", "rgb off\r\nrgb off\r\n");
+    console_reply("/rgb save\n", "/rgb save\r\nrgb saved\r\n");
+    rf_leds_panel(1, 2, 3);
+    power_on();
+    CHECK(!usb_desc_msc_enabled() && g_effect == RF_LED_STATIC && !g_rgb[0] && !g_rgb[1] && !g_rgb[2],
+          "saving off preserves MSC off");
+
+    blank();
+    power_on();
+    mount_open();
+    mtu_dtr(true);
+    run(5u);
+    g_stuck_off = RF_FLASH_SET_A_OFF;
+    console_reply("rgb save\n", "rgb save\r\nerr save\r\n");
+    g_stuck_off = -1;
+    CHECK(!rm_get(RM_A_SET + 22u) && !mtu.disconnects, "failed write leaves shadow and USB alone");
+    rf_leds_panel(7, 8, 9);
+    g_c0_hold_until = g_now + 4000000u;
+    CHECK(usb_rgb_save() == USB_RGB_PENDING, "posted snapshot outlives wait");
+    rf_leds_panel(10, 11, 12);
+    CHECK(usb_rgb_save() == USB_RGB_BUSY, "pending snapshot cannot be replaced");
+    g_c0_hold_until = 0u;
+    run(200u);
+    CHECK(!usb_msc_pending() && !mtu.disconnects && rm_get(RM_A_SET + 25u) == 7u, "late save completes");
+    power_on();
+    CHECK(g_rgb[0] == 7 && g_rgb[1] == 8 && g_rgb[2] == 9, "boot restores original snapshot");
+}
+
 static void test_console_tag(void)
 {
     blank();
@@ -1004,21 +1073,21 @@ static void test_console_tag(void)
     mount_open();
     mtu_dtr(true);
     run(5u);
-    console_reply("/tag\n", "/tag\r\n/tag mode=0x0000 record=0 active=0 busy=0\r\n");
+    console_reply("/tag\n", "/tag\r\ntag mode=0x0000 record=0 active=0 busy=0\r\n");
     console_reply("/tag start ntag -1\n/tag start ntag 65536\n/tag start ntag 1 2\n/tag stop now\n",
-                  "/tag start ntag -1\r\n/err\r\n/tag start ntag 65536\r\n/err\r\n"
-                  "/tag start ntag 1 2\r\n/err\r\n/tag stop now\r\n/err\r\n");
-    console_reply("/tag start ntag 0\n", "/tag start ntag 0\r\n/tag eject\r\n");
+                  "/tag start ntag -1\r\nerr\r\n/tag start ntag 65536\r\nerr\r\n"
+                  "/tag start ntag 1 2\r\nerr\r\n/tag stop now\r\nerr\r\n");
+    console_reply("/tag start ntag 0\n", "/tag start ntag 0\r\ntag eject\r\n");
     console_reply("/tag start n 0\n/tag start ntag\n/tag start felica 0x1\n/tag start mf1 0\n",
-                  "/tag start n 0\r\n/err\r\n/tag start ntag\r\n/err\r\n"
-                  "/tag start felica 0x1\r\n/err\r\n/tag start mf1 0\r\n/err\r\n");
+                  "/tag start n 0\r\nerr\r\n/tag start ntag\r\nerr\r\n"
+                  "/tag start felica 0x1\r\nerr\r\n/tag start mf1 0\r\nerr\r\n");
     console_reply("/tag start iso14b 0\n/tag start mf1-4b1k 0\n/tag start mf1-7b1k 0\n",
-                  "/tag start iso14b 0\r\n/tag eject\r\n/tag start mf1-4b1k 0\r\n/tag eject\r\n"
-                  "/tag start mf1-7b1k 0\r\n/tag eject\r\n");
+                  "/tag start iso14b 0\r\ntag eject\r\n/tag start mf1-4b1k 0\r\ntag eject\r\n"
+                  "/tag start mf1-7b1k 0\r\ntag eject\r\n");
 #if RF2040_HAVE_ISO15693
-    console_reply("/tag start iso15693 0\n", "/tag start iso15693 0\r\n/tag eject\r\n");
+    console_reply("/tag start iso15693 0\n", "/tag start iso15693 0\r\ntag eject\r\n");
 #else
-    console_reply("/tag start iso15693 0\n", "/tag start iso15693 0\r\n/err\r\n");
+    console_reply("/tag start iso15693 0\n", "/tag start iso15693 0\r\nerr\r\n");
 #endif
 
     /* A synthetic 1024-byte NTAG record on two noncontiguous clusters. */
@@ -1042,25 +1111,25 @@ static void test_console_tag(void)
     rm_t *m = rf_core1_rm();
     rm_isr_start(m);
     rm_isr_write_byte(m, 0u, true);
-    console_reply("/tag start ntag 0\n", "/tag start ntag 0\r\n/tag busy\r\n");
+    console_reply("/tag start ntag 0\n", "/tag start ntag 0\r\ntag busy\r\n");
     rm_isr_stop(m);
     CHECK(!rm_try_mode(m, 0x403u, 0u, 0x430u, 1u) && !rm_try_mode(m, 0u, 7u, 0x430u, 1u) &&
           rm_idle(m) && !rm_reg16(m, RM_A_MODE) && !rm_reg16(m, RM_A_TAGADDR),
           "a stale Mode or TagAddr snapshot cannot overwrite a newer host's state");
-    console_reply("/tag start ntag 1\n", "/tag start ntag 1\r\n/tag failed\r\n");
+    console_reply("/tag start ntag 1\n", "/tag start ntag 1\r\ntag failed\r\n");
     CHECK(g_pers_start == starts && !g_pers_running, "missing record never starts or falls back");
-    console_reply("/tag stop\n", "/tag stop\r\n/tag stopped\r\n");
+    console_reply("/tag stop\n", "/tag stop\r\ntag stopped\r\n");
     g_hl.t = RF_TRANSPORT_UART;
-    console_reply("/tag start ntag 0\n", "/tag start ntag 0\r\n/tag busy\r\n");
-    console_reply("tag start ntag 0\n", "tag start ntag 0\r\n/tag busy\r\n");
+    console_reply("/tag start ntag 0\n", "/tag start ntag 0\r\ntag busy\r\n");
+    console_reply("tag start ntag 0\n", "tag start ntag 0\r\ntag busy\r\n");
     g_hl.t = RF_TRANSPORT_NONE;
     g_c0_hold_until = g_now + 25000u;
     console_reply("tag start ntag 0\n/tag status\n",
-                  "tag start ntag 0\r\n/tag started type=ntag record=0\r\n"
-                  "/tag status\r\n/tag mode=0x0403 record=0 active=1 busy=0\r\n");
+                  "tag start ntag 0\r\ntag started type=ntag record=0\r\n"
+                  "/tag status\r\ntag mode=0x0403 record=0 active=1 busy=0\r\n");
     CHECK(g_pers_running && g_pers_start == starts + 1u && g_started_kind == RF_PERS_NTAG &&
           !memcmp(g_pers_img, data, sizeof data), "regmap and file fence loaded the selected image");
-    console_reply("/tag start felica 2\n", "/tag start felica 2\r\n/tag busy\r\n");
+    console_reply("/tag start felica 2\n", "/tag start felica 2\r\ntag busy\r\n");
     mtu_dtr(false);
     run(5u);
     CHECK(g_pers_running, "closing CDC keeps the selected tag active");
@@ -1068,7 +1137,7 @@ static void test_console_tag(void)
     run(5u);
     g_pers_img[24] ^= 0x11u;
     console_reply("tag stop\n/tag\n",
-                  "tag stop\r\n/tag stopped\r\n/tag\r\n/tag mode=0x0000 record=0 active=0 busy=0\r\n");
+                  "tag stop\r\ntag stopped\r\n/tag\r\ntag mode=0x0000 record=0 active=0 busy=0\r\n");
     CHECK(!g_pers_running && programs == rf_store_stats()->file_programs && !memcmp(vol(51u), data, 512u),
           "stop changes no file data");
 
@@ -1077,15 +1146,15 @@ static void test_console_tag(void)
     g_c0_hold_until = g_now + 3000000u;
     const uint32_t from = mtu.host_in_n;
     static const char req[] = "/tag start ntag 0\nping\n";
-    static const char result[] = "/tag start ntag 0\r\n/tag pending\r\nping\r\nok pong\r\n";
+    static const char result[] = "/tag start ntag 0\r\ntag pending\r\nping\r\nok pong\r\n";
     mtu_cdc_host_write(req, sizeof req - 1u);
     run(2600u);
     CHECK(mtu.host_in_n - from == sizeof result - 1u && !memcmp(mtu.host_in + from, result, sizeof result - 1u)
           && !g_pers_running, "late start is pending and the next line can run [%.*s]",
           (int)(mtu.host_in_n - from), mtu.host_in + from);
-    console_reply("/tag stop\n", "/tag stop\r\n/tag busy\r\n");
+    console_reply("/tag stop\n", "/tag stop\r\ntag busy\r\n");
     run(400u);
-    console_reply("/tag\n", "/tag\r\n/tag mode=0x0403 record=0 active=1 busy=0\r\n");
+    console_reply("/tag\n", "/tag\r\ntag mode=0x0403 record=0 active=1 busy=0\r\n");
     g_c0_hold_until = g_now + 80000u;
     mtu_cdc_host_write("/tag stop\n", 10u);
     run(5u);
@@ -1107,10 +1176,10 @@ static void test_console_tag(void)
     CHECK(m->console_seq && m->session && !g_pers_running, "TAG_START in flight");
     rm_put16(RM_A_TAGADDR, 1u);
     run(30u);
-    static const char started[] = "/tag start ntag 0\r\n/tag started type=ntag record=0\r\n";
+    static const char started[] = "/tag start ntag 0\r\ntag started type=ntag record=0\r\n";
     CHECK(mtu.host_in_n - first == sizeof started - 1u && !memcmp(mtu.host_in + first, started, sizeof started - 1u)
           && g_pers_running && !memcmp(g_pers_img, data, sizeof data), "ACK identifies the record actually loaded");
-    console_reply("/tag status\n", "/tag status\r\n/tag mode=0x0403 record=1 active=1 busy=0"
+    console_reply("/tag status\n", "/tag status\r\ntag mode=0x0403 record=1 active=1 busy=0"
                   " session_mode=0x0403 session_record=0\r\n");
     g_c0_hold_until = g_now + 25000u;
     const uint32_t last = mtu.host_in_n;
@@ -1119,7 +1188,7 @@ static void test_console_tag(void)
     CHECK(m->console_seq && g_pers_running, "RESET in flight");
     rm_put16(RM_A_TAGADDR, 7u);
     run(30u);
-    static const char stopped[] = "/tag stop\r\n/tag stopped\r\n";
+    static const char stopped[] = "/tag stop\r\ntag stopped\r\n";
     CHECK(mtu.host_in_n - last == sizeof stopped - 1u && !memcmp(mtu.host_in + last, stopped, sizeof stopped - 1u)
           && !g_pers_running && rm_get16(RM_A_TAGADDR) == 7u, "late address does not turn stop into an error");
 }
@@ -1161,10 +1230,10 @@ static void test_felica(void)
     CHECK(scsi_wait(100) == MTU_PASS, "host eject");
     mtu_dtr(true);
     run(5u);
-    console_reply("/tag start felica 2\n", "/tag start felica 2\r\n/tag started type=felica record=2\r\n");
+    console_reply("/tag start felica 2\n", "/tag start felica 2\r\ntag started type=felica record=2\r\n");
     CHECK(g_started_kind == RF_PERS_FELICA && g_pers_running && !memcmp(g_pers_img, data + 804, 402u),
           "console selected the third Lite-S image");
-    console_reply("/tag stop\n", "/tag stop\r\n/tag stopped\r\n");
+    console_reply("/tag stop\n", "/tag stop\r\ntag stopped\r\n");
     mtu_dtr(false);
     run(5u);
     mtu.host_in_n = 0u;
@@ -1256,14 +1325,14 @@ static void test_ftype(void)
     CHECK(scsi_wait(100u) == MTU_PASS, "eject both files");
     mtu_dtr(true);
     run(5u);
-    console_reply("/tag start mf1-4b4k 1\n", "/tag start mf1-4b4k 1\r\n/tag started type=mf1-4b4k record=1\r\n");
+    console_reply("/tag start mf1-4b4k 1\n", "/tag start mf1-4b4k 1\r\ntag started type=mf1-4b4k record=1\r\n");
     CHECK(g_pers_running && g_started_kind == RF_PERS_MF1 && !memcmp(g_pers_img, g_rec[1], 4096u),
           "console selects the second fragmented 4K record");
-    console_reply("/tag stop\n/tag start mf1-7b4k 0\n", "/tag stop\r\n/tag stopped\r\n"
-                  "/tag start mf1-7b4k 0\r\n/tag started type=mf1-7b4k record=0\r\n");
+    console_reply("/tag stop\n/tag start mf1-7b4k 0\n", "/tag stop\r\ntag stopped\r\n"
+                  "/tag start mf1-7b4k 0\r\ntag started type=mf1-7b4k record=0\r\n");
     CHECK(g_pers_running && g_started_kind == RF_PERS_MF1 && !memcmp(g_pers_img, rec7, 4096u),
           "console selects the other 4K file");
-    console_reply("/tag stop\n", "/tag stop\r\n/tag stopped\r\n");
+    console_reply("/tag stop\n", "/tag stop\r\ntag stopped\r\n");
     mtu_dtr(false);
     run(5u);
     /* a FILE session of type 0x06 (record 1); a reader then rewrites the running tag */
@@ -1378,7 +1447,7 @@ static void test_format(void)
     mtu_dtr(true);
     run(5u);
     console_reply("/format status\n/format\n/format status\n",
-                  "/format status\r\n/format none\r\n/format\r\n/format refused\r\n/format status\r\n/format none\r\n");
+                  "/format status\r\nformat none\r\n/format\r\nformat refused\r\n/format status\r\nformat none\r\n");
     mtu_scsi_startstop(false, true);
     CHECK(scsi_wait(100u) == MTU_PASS, "eject");
     run(500u);
@@ -1386,7 +1455,7 @@ static void test_format(void)
     run(600u);
     const uint32_t f0 = rf_store_stats()->formats;
     console_reply("/format status extra\n/format sta\n/format status\n",
-                  "/format status extra\r\n/err\r\n/format sta\r\n/err\r\n/format status\r\n/format none\r\n");
+                  "/format status extra\r\nerr\r\n/format sta\r\nerr\r\n/format status\r\nformat none\r\n");
     CHECK(usb_msc_format() == 0 && rf_store_stats()->formats == f0 + 1u, "allowed >= 1 s after the eject");
     static uint8_t b[512];
     memcpy(b, vol(4), 512);
@@ -1417,15 +1486,15 @@ static void test_format(void)
     g_c0_hold_until = g_now + 4000000u;           /* core0 busy 4 s (> the 2.5 s /format wait) */
     const uint64_t hold_end = g_c0_hold_until;
     const unsigned reboot0 = g_reboots;
-    console_reply("/format\n", "/format\r\n/format pending\r\n");
+    console_reply("/format\n", "/format\r\nformat pending\r\n");
     const rf_rsp_t stale = { .src = RF_SRC_BOOT, .op = RF_OP_FAT_FORMAT, .seq = 0u, .rc = RF_RC_OK };
     CHECK(usb_msc_rsp(&stale) && usb_msc_format_status() == USB_FORMAT_PENDING,
           "unrelated completion cannot clear the format fence");
     console_reply("/format status\n/msc status\n/msc sync\n/tag start ntag 0\n/bootsel\nreset\n",
-                  "/format status\r\n/format pending\r\n"
-                  "/msc status\r\n/msc enabled=1 storage_ready=1 ejected=1 dirty=0 pending=1\r\n"
-                  "/msc sync\r\n/msc pending\r\n/tag start ntag 0\r\n/tag busy\r\n"
-                  "/bootsel\r\n/err\r\nreset\r\nerr save\r\n");
+                  "/format status\r\nformat pending\r\n"
+                  "/msc status\r\nmsc enabled=1 storage_ready=1 ejected=1 dirty=0 pending=1\r\n"
+                  "/msc sync\r\nmsc pending\r\n/tag start ntag 0\r\ntag busy\r\n"
+                  "/bootsel\r\nerr\r\nreset\r\nerr save\r\n");
     CHECK(g_reboots == reboot0 && usb_msc_switch(false) == 2 && !rm_get16(RM_A_MODE),
           "no reboot, media switch or tag start while format is in flight");
     CHECK(usb_msc_pending() && c0_held() && rf_store_stats()->formats == f1 &&
@@ -1447,7 +1516,7 @@ static void test_format(void)
     CHECK(tur() == MTU_FAIL && sense(SCSI_SENSE_UNIT_ATTENTION, 0x28, 0x00) && tur() == MTU_PASS,
           "UNIT ATTENTION once after the late format");
     CHECK(py_check("usb_msc_format2.img") == 0, "fat12_check.py after the late format");
-    console_reply("/format status\n", "/format status\r\n/format ok\r\n");
+    console_reply("/format status\n", "/format status\r\nformat ok\r\n");
 
     /* A second format of an identical image could skip programming. */
     host_write_file();
@@ -1457,11 +1526,11 @@ static void test_format(void)
     run(1100u);
     g_stuck_off = RF_FLASH_FAT_OFF + 511u;   /* sector signature ends in 0xAA */
     g_c0_hold_until = g_now + 4000000u;
-    console_reply("/format\n", "/format\r\n/format pending\r\n");
+    console_reply("/format\n", "/format\r\nformat pending\r\n");
     g_c0_hold_until = 0u;
     run(100u);
     g_stuck_off = -1;
-    console_reply("/format status\n", "/format status\r\n/format failed\r\n");
+    console_reply("/format status\n", "/format status\r\nformat failed\r\n");
     CHECK(!usb_msc_pending(), "failed format releases its fence");
 }
 
@@ -1479,9 +1548,9 @@ static void test_console_sync(void)
           "console sync fixture is still in the device cache");
     static const char cmd[] = "/msc status\r\n/msc sync\r\n/msc status\r\n";
     static const char reply[] =
-        "/msc status\r\n/msc enabled=1 storage_ready=1 ejected=0 dirty=1 pending=0\r\n"
-        "/msc sync\r\n/msc synced\r\n"
-        "/msc status\r\n/msc enabled=1 storage_ready=1 ejected=0 dirty=0 pending=0\r\n";
+        "/msc status\r\nmsc enabled=1 storage_ready=1 ejected=0 dirty=1 pending=0\r\n"
+        "/msc sync\r\nmsc synced\r\n"
+        "/msc status\r\nmsc enabled=1 storage_ready=1 ejected=0 dirty=0 pending=0\r\n";
     const uint32_t writes = usb_msc_stats()->flush_ok;
     mtu_cdc_host_write(cmd, sizeof cmd - 1u);
     run(50u);
@@ -1578,7 +1647,7 @@ static void test_reenum(void)
         if (!stuck) {
             mtu.host_reads = true;
             run(5u);
-            static const char reply[] = "/msc off\r\n/msc off\r\n";
+            static const char reply[] = "/msc off\r\nmsc off\r\n";
             CHECK(mtu.host_in_n == sizeof reply - 1u && !memcmp(mtu.host_in, reply, sizeof reply - 1u),
                   "the echo and reply drained before disconnect");
         } else {
@@ -1604,7 +1673,7 @@ static void test_late_switch(void)
     run(5u);
     const unsigned reboot0 = g_reboots;
     console_reply("/reboot\nboot\n/msc sync\n/format\n",
-                  "/reboot\r\n/err\r\nboot\r\nerr save\r\n/msc sync\r\n/msc pending\r\n/format\r\n/format refused\r\n");
+                  "/reboot\r\nerr\r\nboot\r\nerr save\r\n/msc sync\r\nmsc pending\r\n/format\r\nformat refused\r\n");
     CHECK(g_reboots == reboot0 && usb_msc_pending(), "pending settings save survives reboot attempts");
     CHECK(usb_msc_switch(true) == USB_MSC_SWITCH_PENDING && usb_msc_switch(false) == USB_MSC_SWITCH_PENDING &&
           rf_mb_req_count(RF_LANE_FLASH) == 1u,
@@ -1644,7 +1713,7 @@ int main(int argc, char **argv)
     static const struct { const char *name; void (*fn)(void); } sc[] = {
         { "gate", test_gate }, { "boot", test_boot }, { "dbuf", test_dbuf }, { "stall", test_stall },
         { "sync", test_sync }, { "file", test_file }, { "ftype", test_ftype }, { "felica", test_felica }, { "console_tag", test_console_tag },
-        { "format", test_format }, { "tagoff", test_tagoff }, { "switch", test_switch }, { "console_sync", test_console_sync },
+        { "format", test_format }, { "tagoff", test_tagoff }, { "rgb_save", test_rgb_save }, { "switch", test_switch }, { "console_sync", test_console_sync },
         { "reenum", test_reenum }, { "late_switch", test_late_switch },
     };
     for (unsigned i = 0; i < sizeof sc / sizeof sc[0]; i++) {

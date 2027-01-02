@@ -231,7 +231,7 @@
 #define RF_RGB_MA_PER_CH_FULL 12u
 #if RF2040_CARRIER_V1_0_0
 #define RF_V1_0_0_RD_POL          3u
-#define RF_RGB_BUDGET_MA      60u    /* 1.0.0 sheet 3, boot default */
+#define RF_RGB_BUDGET_MA      100u   /* 1.0.0 boot default, tricolour cap enabled */
 #define RF_RGB_FULL_MA        (RF_RGB_COUNT * 3u * RF_RGB_MA_PER_CH_FULL)
 #else
 #define RF_RGB_BUDGET_MA      300u
@@ -334,7 +334,7 @@ _Static_assert(RF_BOARD_NET_CARR_A_PIN(PICO) == 18 && RF_BOARD_NET_CARR_B_PIN(PI
 _Static_assert(RF_BOARD_NET_CARR_A_PIN(ZERO) == 29 && RF_BOARD_NET_CARR_B_PIN(ZERO) == 28 &&
                    RF_ZERO_CARRIER_NET_A_CHAN == 1,
                "ZERO: net CARR_A = GP29 (slice 6 B), CARR_B = GP28 (docs/board-design.md §2)");
-_Static_assert(RF_RGB_SUM_MAX == (RF2040_CARRIER_V1_0_0 ? 1275u : 6375u), "LED current budget (docs/board-design.md §4)");
+_Static_assert(RF_RGB_SUM_MAX == (RF2040_CARRIER_V1_0_0 ? 2125u : 6375u), "LED current budget (docs/board-design.md §4)");
 _Static_assert(RF_CARRIER_LEVEL <= RF_CARRIER_TOP && RF_DAC_DEFAULT <= RF_DAC_TOP,
                "PWM levels out of range");
 /* FeliCa ASK carrier levels (docs/m2c-felica-design.md §4.2). */

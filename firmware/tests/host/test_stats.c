@@ -76,7 +76,7 @@ static void t_keys(void)
         line[n] = 0;
         /* expected text, built here from the field names */
         char exp[RF_STATS_LINE_MAX + 64];
-        int k = snprintf(exp, sizeof exp, "/stats %s", names[gi]);
+        int k = snprintf(exp, sizeof exp, "stats %s", names[gi]);
         for (unsigned i = 0; i < g_kn[gi]; i++)
             k += snprintf(exp + k, sizeof exp - (size_t)k, " %s=%u", g_kv[gi][i].name, (unsigned)g_kv[gi][i].val);
         (void)snprintf(exp + k, sizeof exp - (size_t)k, "\r\n");
@@ -103,14 +103,14 @@ static void t_diag(void)
                        .rx_overrun = 18u, .field_resets = 19u },
     };
     static const char *const expected[] = {
-        "/stats reader hits=4294967295 misses=2147483648 peak=45001 duty=65535 proto=250 index=1"
+        "stats reader hits=4294967295 misses=2147483648 peak=45001 duty=65535 proto=250 index=1"
         " search_n=4000000000 search_steps=64 search_ms=65535 search_lo=244 search_hi=260 search_centre=252"
         " override=8191 search_end=5 search_min=179 search_max=434\r\n",
-        "/stats tag switches=3000000000 duty=50007 kind=254 active=1 start_us=4 start_duty=5"
+        "stats tag switches=3000000000 duty=50007 kind=254 active=1 start_us=4 start_duty=5"
         " first_switch_us=6 first_switch_duty=7 frame_chunk_end_us=8 frame_duty=9"
         " decode_chunk_end_us=10 decode_duty=11 reply_chunk_end_us=12 reply_duty=13"
         " chunks=14 frames=15 answered=16 late=17 rx_overrun=18 field_resets=19 session_switches=20\r\n",
-        "/stats tagrssi rssi_now=4095 rssi_start=22 rssi_first_frame=23 rssi_min=0 rssi_max=65535"
+        "stats tagrssi rssi_now=4095 rssi_start=22 rssi_first_frame=23 rssi_min=0 rssi_max=65535"
         " field_ms=4294967295 deaf_switches=26\r\n",
     };
     rf_stats_vals_t v;
@@ -134,9 +134,9 @@ static void t_format(void)
     char out[128];
     memset(out, 'X', sizeof out);
     const uint32_t mx = rf_stats_fmt_max(&g);
-    CHECK(mx == 7u + 3u + 2u + (2u + 1u + 10u) + (2u + 2u + 10u) + (2u + 3u + 10u), "fmt_max %u", (unsigned)mx);
+    CHECK(mx == 6u + 3u + 2u + (2u + 1u + 10u) + (2u + 2u + 10u) + (2u + 3u + 10u), "fmt_max %u", (unsigned)mx);
     uint32_t n = rf_stats_fmt(out, sizeof out, &v);
-    static const char exp[] = "/stats grp a=0 bb=4294967295 ccc=42\r\n";
+    static const char exp[] = "stats grp a=0 bb=4294967295 ccc=42\r\n";
     CHECK(n == sizeof exp - 1u && memcmp(out, exp, n) == 0 && out[n] == 'X', "line (%u) %.*s", (unsigned)n, (int)n, out);
     /* all-max values: exactly fmt_max */
     v.v[0] = v.v[2] = 4294967295u;
@@ -148,7 +148,7 @@ static void t_format(void)
     n = rf_stats_fmt(out, mx - 1u, &v);
     CHECK(n == 0u && out[0] == 'X', "max - 1: refused, nothing written");
     n = rf_stats_fmt(out, mx, &v);
-    CHECK(n == 7u + 3u + 4u + 5u + 6u + 2u, "short values at max (%u)", (unsigned)n);
+    CHECK(n == 6u + 3u + 4u + 5u + 6u + 2u, "short values at max (%u)", (unsigned)n);
     /* more values than a line holds */
     const rf_stats_grp_t too_many = { "g", keys, RF_STATS_N_MAX + 1u };
     const rf_stats_vals_t too_many_vals = { &too_many, { 0 } };

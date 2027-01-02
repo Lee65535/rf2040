@@ -59,6 +59,9 @@ typedef enum {
 } usb_format_result_t;
 usb_format_result_t usb_msc_format(void);
 usb_format_result_t usb_msc_format_status(void);  /* last non-refused format since boot */
+/* RGB and MSC share the single outstanding settings save. */
+typedef enum { USB_RGB_SAVED, USB_RGB_FAILED, USB_RGB_PENDING, USB_RGB_BUSY } usb_rgb_result_t;
+usb_rgb_result_t usb_rgb_save(void);
 /* console /msc toggle / on / off: expose or hide the MSC function. Turning it off first flushes the
  * write-back cache (usb_msc_sync); the new state is then saved to the settings record (core0
  * RF_OP_SETTINGS_SAVE mode 1 / 2, so it survives a reboot) and the USB host is re-enumerated by

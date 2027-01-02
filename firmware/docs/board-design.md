@@ -4,7 +4,7 @@
 
 | 底板 | 模块 | GP3（Zero） | 面板灯 | 默认面板电流预算 |
 |---|---|---|---|---|
-| 1.0.0 | Zero | RD_POL 输出 | 4 颗 | 60 mA |
+| 1.0.0 | Zero | RD_POL 输出 | 4 颗 | 100 mA |
 | B6 | Zero 或 Pico | 高阻，无上下拉 | 12 颗 | 300 mA |
 
 底板的编译选项见 [rf2040_carrier.h](../config/rf2040_carrier.h)。

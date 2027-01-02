@@ -12,7 +12,7 @@
  *       mapping (whole-panel roles, chain index 0 = LED1).
  *   C3  Legacy: 4 side-emitting SK6812D-EC3210R from bottom to top, the
  *       C3 PIO program (rf_ws2812_sk6812d.pio: 800 ns T1H).
- *   1.0.0  Zero app, C3 LED timing at 60 mA, GP3 reader polarity, tag-only DAC.
+ *   1.0.0  Zero app, C3 LED timing at 100 mA, GP3 reader polarity, tag-only DAC.
  *
  * Pure preprocessor (no SDK): included by config/rf2040_pins.h and by host
  * tests. Without any RF2040_CARRIER_* (host builds) the carrier defaults to

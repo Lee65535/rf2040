@@ -42,7 +42,7 @@ static void test_layout(void)
     CHECK(sizeof(rf_settings_t) == 32u, "sizeof %zu", sizeof(rf_settings_t));
     CHECK(offsetof(rf_settings_t, crc32) == 28u, "offsetof crc32");
     CHECK(offsetof(rf_settings_t, seq) == 8u && offsetof(rf_settings_t, boot_mode) == 16u &&
-          offsetof(rf_settings_t, rsvd2) == 24u, "field offsets");
+          offsetof(rf_settings_t, usb_flags) == 24u, "field offsets");
 
     rf_settings_t s;
     rf_settings_defaults(&s);
@@ -50,7 +50,7 @@ static void test_layout(void)
     CHECK(s.magic == RF_SET_MAGIC && s.version == 1 && s.len == 32 && s.seq == 0, "defaults header");
     CHECK(s.transport == 0 && s.uart_baud == 0 && s.diag == 0 && s.led_level == 255 && s.boot_mode == 0 &&
           s.boot_rfconfig == 0 && s.boot_tag_addr == 0, "defaults fields");
-    CHECK(rf_settings_usb_msc_on(&s) && s.rsvd2[0] == 0, "defaults: USB MSC on");
+    CHECK(rf_settings_usb_msc_on(&s) && s.usb_flags == 0, "defaults: USB MSC on");
     uint8_t raw[32];
     memcpy(raw, &s, 4);
     CHECK(memcmp(raw, "RFS1", 4) == 0, "magic is \"RFS1\" on flash");
@@ -81,26 +81,34 @@ static void test_layout(void)
     CHECK(!rf_settings_valid(&d), "version 2");
     d = s; d.len = 33; d.crc32 = rf_crc32((const uint8_t *)&d, 28);
     CHECK(!rf_settings_valid(&d), "len 33");
-    d = s; d.rsvd = 7; d.crc32 = rf_crc32((const uint8_t *)&d, 28);
-    CHECK(rf_settings_valid(&d), "rsvd not checked (forward compatible within v1)");
+    d = s;
+    d.led_mode = 4;
+    d.led_speed = 0;
+    d.led_rgb[0] = 18;
+    d.led_rgb[1] = 52;
+    d.led_rgb[2] = 86;
+    rf_settings_set_usb_msc(&d, false);
     rf_settings_seal(&d);
-    CHECK(d.rsvd == 0 && rf_settings_valid(&d), "seal zeroes rsvd");
+    rf_settings_encode(&d, raw);
+    CHECK(!memcmp(raw + 22, "\x04\x00\x01\x12\x34\x56", 6), "RGB and MSC wire layout");
+    rf_settings_decode(raw, &s);
+    CHECK(!memcmp(&s, &d, sizeof s) && rf_settings_valid(&s), "RGB round trip");
     CHECK(!rf_settings_valid(NULL), "NULL invalid");
-    /* USB MSC flag: rsvd2[0] bit 0 (off); old records (0) mean on; seal normalizes the reserved bits */
+    /* USB MSC flag: usb_flags bit 0 (off); old records (0) mean on; seal normalizes the reserved bits */
     s = mk(5, 255);
     CHECK(rf_settings_usb_msc_on(&s), "MSC on in a fresh record");
     rf_settings_set_usb_msc(&s, false);
-    s.rsvd2[0] |= 0xFEu;
+    s.usb_flags |= 0xFEu;
     rf_settings_seal(&s);
-    CHECK(!rf_settings_usb_msc_on(&s) && s.rsvd2[0] == RF_SET_USB_MSC_OFF &&
-          s.rsvd2[1] == 0 && s.rsvd2[2] == 0 && s.rsvd2[3] == 0 && rf_settings_valid(&s),
+    CHECK(!rf_settings_usb_msc_on(&s) && s.usb_flags == RF_SET_USB_MSC_OFF &&
+          s.led_mode == 0 && s.led_speed == 0 && !memcmp(s.led_rgb, "\0\0\0", 3) && rf_settings_valid(&s),
           "seal keeps the MSC off flag and clears the reserved bits");
     rf_settings_encode(&s, raw);
     rf_settings_decode(raw, &d);
     CHECK(!rf_settings_usb_msc_on(&d) && rf_settings_valid(&d), "MSC off round trip");
     rf_settings_set_usb_msc(&s, true);
     rf_settings_seal(&s);
-    CHECK(rf_settings_usb_msc_on(&s) && s.rsvd2[0] == 0u && rf_settings_valid(&s), "MSC on cleared");
+    CHECK(rf_settings_usb_msc_on(&s) && s.usb_flags == 0u && rf_settings_valid(&s), "MSC on cleared");
     memset(raw, 0xFF, 32);
     rf_settings_decode(raw, &d);
     CHECK(!rf_settings_valid(&d), "erased copy invalid");

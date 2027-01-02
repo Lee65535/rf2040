@@ -104,12 +104,15 @@ UART 默认 921600，可通过设置选 115200。UART 和 CDC 分别处理 [PN53
 
 CDC 常驻，和 UART 使用相同的 PN532 帧格式。它有独立的 `pn532_sess_t`，不受 `rf_transport_t` 控制。
 
+USB CDC 收到 1200 波特率设置后，主机显式将 DTR 从高拉低会请求进入 BOOTSEL。拉低前改用其他波特率会取消触发。只改 RTS、挂起或拔线都不会触发。核 1 在退出 `tud_task` 后处理一次请求，沿用 `boot` 的存储检查和缓存写回，不向已关闭的串口发回复。检查或写回失败时继续运行，不自动重试。
+
 #### 文本命令
 
 打开串口，置位 DTR，关掉终端的本地回显。板子不会主动发欢迎信息。每次发一行可打印的 ASCII 字符，等回复后再发下一行。命令用小写，单词之间只能用空格分隔。
 
 - 板子逐字回显。BS 和 DEL 都会删掉最后一个字符，回显十六进制的 `08 20 08`，空行时无回显。每行最多 159 个可打印字节，输多了可以退格。
 - Tab（`09`）补全当前单词。只有一个匹配项且行内还有空位时，末尾会补一个空格。有多个匹配项时，先补齐公共前缀。如果无法继续补全，就列出候选项并重画当前行。按回车才会执行命令。
+- ↑、↓ 浏览最近 5 条命令，支持 CSI 和应用光标键序列。按 ↓ 越过最新记录恢复草稿。包括 `reader mblk` 密钥在内的完整输入保存在 RAM 中，DTR 变化或断开连接时清空。
 - CR、LF 和 CRLF 都只回显一次 CRLF，空行没有其他回复。例如发送 `ping\n`，收到 `ping\r\nok pong\r\n`。脚本可以跳过与所发命令完全相同的首行。
 - PN532 唤醒序列中的两个 `55` 字节看起来像两个大写的 `U`。固件会等下一个按键或二进制帧前导码，最多推迟 100 ms 再回显。二进制帧不回显。DTR 变化时会清掉待处理的字符。
 
@@ -120,10 +123,12 @@ CDC 常驻，和 UART 使用相同的 PN532 帧格式。它有独立的 `pn532_s
 | 命令 | 回复和作用 |
 | --- | --- |
 | `ping` | `ok pong` |
-| `info` | 1.0.0 r10 固件空闲时的示例为 `ok fw=rf2040-m3-r10 mode=idle keys=none hw=rf2040 carrier=1.0.0 aime=off reader=none console=partial`。只有启用 `RF2040_READER_CMD`（默认开启）才有 `reader=`，`carrier=` 取编译时的 `RF2040_CARRIER`。 |
+| `info` | 1.0.0 r10 固件空闲时的示例为 `ok fw=rf2040-m3-r10 version=1.0.0 mode=idle keys=none hw=rf2040 carrier=1.0.0 aime=off reader=none console=partial`。只有启用 `RF2040_READER_CMD`（默认开启）才有 `reader=`，`carrier=` 取编译时的 `RF2040_CARRIER`。 |
 | `help` | 列出支持的命令，最后单独一行返回 `ok`。 |
 | `reset` | 写回存储缓存，回复 `ok reset` 后重启。 |
 | `boot` | 写回存储缓存，回复 `ok boot` 后进入 USB BOOTSEL 模式。 |
+
+`version` 在当前提交带有三段式 Git 标签（如 `1.0.0`）且已跟踪文件无改动时显示标签。开发版显示提交日期和短哈希（如 `20261214-a1b2c3d`），已跟踪文件有未提交改动时再加 `-dirty`。无法获取 Git 信息时显示 `unknown`。
 
 解析 `info` 时按字段名取值。固件名的后缀为 `r10` 或 `r25`。工作模式有 `idle`、`reader`、`emulate`、`sniff` 和 `flash`。`aime` 表示编译时是否启用了 Aime 二进制协议（`on` 或 `off`），`keys` 表示内置的 FeLeeCa 密钥格式。RF2040 只兼容上表这几条 FeLeeCa 命令，因此省略了 `proto=1`。
 
@@ -147,31 +152,35 @@ RF2040 的读卡和卡模拟各自独立，切换射频场后不会自动恢复�
 
 #### RF2040 扩展命令
 
-直接输入命令即可。为兼容旧脚本，命令前也可以加一个 `/`。回复格式不变，例如 `board` 和 `/board` 的回复都以 `/board carrier=` 开头。带斜杠时，顶层命令解析出错或输入行过长会返回 `/err`。`reader` 子命令的错误回复始终以 `err` 开头。
+直接输入命令即可。为兼容旧脚本，命令前也可以加一个 `/`。回复不带前导斜杠，例如 `board` 和 `/board` 的回复都以 `board carrier=` 开头。带斜杠时，顶层命令解析出错或输入行过长会返回 `err`。`reader` 子命令的错误回复始终以 `err` 开头。
 
 `help stats` 列出统计分组，`help usb` 介绍存储、日志和 LED 命令，`help tag` 列出当前固件支持的卡片镜像格式。
 
 | 命令 | 回复和作用 |
 | --- | --- |
-| `ver` | `/ver rf2040 m3 2E8A:000A default`，兼容模式下末尾为 `compat`。 |
+| `ver` | `ver rf2040 m3 2E8A:000A default`，兼容模式下末尾为 `compat`。 |
 | `board` | 显示编译时选择的载板、模块及其识别方式、GP2 和 GP7 的低电平采样次数、标称时钟、接收器和 LED 配置。 |
 | `clock` | 显示启动时的时钟倍率、SDK 的 `sys_hz` 和 `peri_hz`、每个节拍的载波周期数、节拍数，以及以微秒计的实测值、预期值和允许偏差。核 0 在启动核 1 前保存节拍器自检结果，查询时不会重新配置硬件。 |
 | `status` | 显示当前模式、主机接口锁、射频功能编号（`pers`）、NFC 状态（含 BUSY）、回复长度、监听数据字节数和开机时长（毫秒）。 |
-| `set` | `/set` 后跟启动时的设置快照，没有快照时返回 `/set none`。 |
-| `log [on\|off\|status]` | 不带参数时切换诊断日志回显。用 `on` 或 `off` 明确指定开关状态，`status` 查询状态。返回 `/log on` 或 `/log off`。I²C 占用日志时返回 `/log off i2c`。 |
-| `stats [group]` | 指定一组或省略参数查看全部。核 1 的统计值可直接读取，无需请求核 0。每组一行 `/stats <group> <key>=<value> ...`，最后返回 `/stats end`。缺少核 0 快照时输出 `/stats c0 none`。邮箱已满时只返回 `/stats busy`。 |
-| `sniff` | 与 I²C 数据端口共用环形缓冲区，每次最多取 256 字节。重复读取，直到收到 `/sniff none`。监听已停止时返回 `/sniff off`，邮箱已满时返回 `/sniff busy`。见[记录格式](sniff-r10.md#build-and-run)。 |
+| `set` | `set` 后跟启动时的设置快照，没有快照时返回 `set none`。 |
+| `log [on\|off\|status]` | 不带参数时切换诊断日志回显。用 `on` 或 `off` 明确指定开关状态，`status` 查询状态。返回 `log on` 或 `log off`。I²C 占用日志时返回 `log off i2c`。 |
+| `stats [group]` | 指定一组或省略参数查看全部。核 1 的统计值可直接读取，无需请求核 0。每组一行 `stats <group> <key>=<value> ...`，最后返回 `stats end`。缺少核 0 快照时输出 `stats c0 none`。邮箱已满时只返回 `stats busy`。 |
+| `sniff` | 与 I²C 数据端口共用环形缓冲区，每次最多取 256 字节。重复读取，直到收到 `sniff none`。监听已停止时返回 `sniff off`，邮箱已满时返回 `sniff busy`。见[记录格式](sniff-r10.md#build-and-run)。 |
 | `tag [status]` | 读取寄存器中的 Mode 和从 0 开始的 TagAddr、卡模拟激活状态及 BUSY。PN532 目标模式在这里显示 `active=0 busy=1`，请在原接口上用 `TgGetTargetStatus` 查询。通过寄存器启动模拟后，等 BUSY 清零再看 `session_mode` 和 `session_record`，两者表示当前会话实际使用的模式和记录。 |
 | `tag start <type> <record>` | 从下表对应的文件中选择记录，编号用十进制（0–65535）。要求板子空闲、Mode 和 TagAddr 均为默认值、存储就绪且主机接口未锁定。开启 MSC 时，先在操作系统中弹出磁盘。 |
 | `tag stop` | 停止用镜像文件模拟卡片，将 Mode 和 TagAddr 恢复为默认值。丢弃未保存的改动，不写入 Flash。 |
+| `rgb breathe`、`rgb cycle`、`rgb chase`、`rgb wave`、`rgb rainbow` | [面板灯效](../README.md#面板灯效)。呼吸、跑马灯和波浪可指定颜色，回复 `rgb` 加模式和参数。 |
+| `rgb reader [on\|off]` | 查询或切换读卡灯效，默认开启。白色等待，蓝色读到卡，红色出错。 |
+| `rgb speed [n]` | 查询或设置动画速度（0–255%，默认 100%），回复 `rgb speed=<n>`。0 暂停，非零从当前位置继续。未保存时重启恢复上次保存的速度，默认 100%。 |
+| `rgb save` | 把当前面板颜色、灯效、亮度、速度合并到最新的双副本设置记录，重启后直接恢复。成功返回 `rgb saved`，保存仍在进行时返回 `rgb pending`，已有操作时返回 `err busy`，写入失败时返回 `err save`。 |
 | `rgb level [n]` | 读取或设置亮度（0–255），自检期间也可调整。重启后恢复已保存的开机亮度。 |
-| `rgb` | 测试面板灯。`rgb <r> <g> <b>` 设置整块面板的颜色，分量范围为 `0` 到 `255` 或 `0x00` 到 `0xFF`，也可以直接指定 `red`、`green`、`blue` 或 `white`。设色会停止正在进行的自检，回复 `/rgb r=<r> g=<g> b=<b>`。`rgb off` 熄灯并回复 `/rgb off`。`rgb test` 运行开机自检，先显示各功能对应的颜色，再逐颗点亮，回复 `/rgb test`。见 [rf_leds.h](../src/hal/rf_leds.h)。 |
+| `rgb` | 测试面板灯。`rgb <r> <g> <b>` 设置整块面板的颜色，分量范围为 `0` 到 `255` 或 `0x00` 到 `0xFF`，支持六位颜色 `#RRGGBB`、`0xRRGGBB`、`RRGGBB`，也可以直接指定 `red`、`green`、`blue` 或 `white`。设色会停止正在进行的自检，回复 `rgb r=<r> g=<g> b=<b>`。`rgb off` 熄灯并回复 `rgb off`。`rgb test` 运行开机自检，先显示各功能对应的颜色，再逐颗点亮，回复 `rgb test`。见 [rf_leds.h](../src/hal/rf_leds.h)。 |
 | `rgb budget`、`rgb hold`、`rgb stress` | 仅 1.0.0 可用。参数范围见 `help usb`，操作顺序见[接收器测试](reader-console.md#receiver-and-rgb-tests)。 |
-| `format` | 擦除并重建 FAT 卷，见 §7.1。先弹出磁盘，至少等 1 秒再执行。返回 `/format ok`、`/format refused`、`/format failed` 或 `/format pending`。收到 pending 后仍可能执行擦除。 |
-| `format status` | 查询开机以来控制台最近一次受理的格式化请求，不修改磁盘。返回 `/format none`、`/format pending`、`/format ok` 或 `/format failed`。被拒绝的请求不会覆盖上次结果。 |
+| `format` | 擦除并重建 FAT 卷，见 §7.1。先弹出磁盘，至少等 1 秒再执行。返回 `format ok`、`format refused`、`format failed` 或 `format pending`。收到 pending 后仍可能执行擦除。 |
+| `format status` | 查询开机以来控制台最近一次受理的格式化请求，不修改磁盘。返回 `format none`、`format pending`、`format ok` 或 `format failed`。被拒绝的请求不会覆盖上次结果。 |
 | `msc`、`msc on\|off\|toggle` | 查询当前状态，或保存更改并重新连接 USB。回复以 `on`、`off`、`failed` 或 `pending` 结尾。延迟的保存操作仍可能成功并触发重连，重试前先查状态。 |
-| `msc status`、`msc sync` | 前者查询 MSC 是否开启、存储是否就绪、磁盘是否已弹出、缓存是否有未写回的数据，以及是否有操作正在进行。后者写回设备端缓存，返回 `/msc synced` 或 `/msc failed`。保存设置或格式化尚未完成时，状态显示 pending，同步返回 `/msc pending`。要写回主机端缓存，请在操作系统中弹出磁盘。 |
-| `reboot`、`bootsel` | 分别执行与 `reset`、`boot` 相同的操作，回复 `/reboot` 和 `/bootsel`。缓存写回失败时返回 `/err`，板子继续运行。 |
+| `msc status`、`msc sync` | 前者查询 MSC 是否开启、存储是否就绪、磁盘是否已弹出、缓存是否有未写回的数据，以及是否有操作正在进行。后者写回设备端缓存，返回 `msc synced` 或 `msc failed`。保存设置或格式化尚未完成时，状态显示 pending，同步返回 `msc pending`。要写回主机端缓存，请在操作系统中弹出磁盘。 |
+| `reboot`、`bootsel` | 分别执行与 `reset`、`boot` 相同的操作，回复 `reboot` 和 `bootsel`。缓存写回失败时返回 `err`，板子继续运行。 |
 
 <a id="card-images"></a>
 
@@ -192,9 +201,9 @@ RF2040 的读卡和卡模拟各自独立，切换射频场后不会自动恢复�
 
 选择卡片时，固件把 Mode 和 TagAddr 一起提交，和主机命令共用寄存器队列及存储同步机制。主机后续的写入可以取代尚未执行的启动请求，但不能让这次请求改用另一条记录。即使主机已写好下一个地址，停止请求仍会按顺序执行。
 
-- 收到 `/tag busy` 或 `/tag eject` 表示本次更改被拒绝。
-- 控制台等待启动或停止完成时，USB 仍正常工作。启动成功时会返回类似 `/tag started type=felica record=1` 的回复，停止成功时返回 `/tag stopped`，失败时返回 `/tag failed`。加载失败后用 `tag stop` 清除选择。
-- 等待 2.5 秒后仍未完成，控制台返回 `/tag pending`。等 BUSY 清零后再用 `tag status` 确认。撤销 DTR 会丢弃待发的回复，已提交的操作仍然有效。
+- 收到 `tag busy` 或 `tag eject` 表示本次更改被拒绝。
+- 控制台等待启动或停止完成时，USB 仍正常工作。启动成功时会返回类似 `tag started type=felica record=1` 的回复，停止成功时返回 `tag stopped`，失败时返回 `tag failed`。加载失败后用 `tag stop` 清除选择。
+- 等待 2.5 秒后仍未完成，控制台返回 `tag pending`。等 BUSY 清零后再用 `tag status` 确认。撤销 DTR 会丢弃待发的回复，已提交的操作仍然有效。
 
 #### 格式化和 USB 重连
 
@@ -220,7 +229,7 @@ PN532 传输中断后，解析器可能还在等剩余的帧数据。关闭再�
 
 USB 设备标识为 `2E8A:000A`。CDC 常驻，MSC 可开关。接口名称为 `rf2040 CDC` 和 `rf2040 MSC`。实际描述符见 [usb_desc.c](../src/host/usb_desc.c)。
 
-先在操作系统中安全弹出磁盘。设备端的 `msc sync` 只能清设备端缓存。格式化会清空磁盘，`/format pending` 仍可能完成，等待 `format status` 确认后再断电。
+先在操作系统中安全弹出磁盘。设备端的 `msc sync` 只能清设备端缓存。格式化会清空磁盘，`format pending` 仍可能完成，等待 `format status` 确认后再断电。
 
 ### 7.2 FAT12 和 7.3 文件记录
 

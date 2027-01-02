@@ -132,7 +132,7 @@ bool rf_stats_c0_group(const rf_stats_c0_t *c0, uint32_t i, rf_stats_vals_t *out
 /* ---------------------------------------------------------------- formatter */
 uint32_t rf_stats_fmt_max(const rf_stats_grp_t *g)
 {
-    uint32_t n = 7u + (uint32_t)strlen(g->name) + 2u;         /* "/stats " name ... "\r\n" */
+    uint32_t n = 6u + (uint32_t)strlen(g->name) + 2u;         /* "stats " name ... "\r\n" */
     for (uint32_t i = 0; i < g->n; i++) n += 2u + (uint32_t)strlen(g->key[i]) + 10u;   /* " key=" 10 digits */
     return n;
 }
@@ -159,7 +159,7 @@ uint32_t rf_stats_fmt(char *out, uint32_t max, const rf_stats_vals_t *s)
 {
     const rf_stats_grp_t *g = s->g;
     if (g->n > RF_STATS_N_MAX || rf_stats_fmt_max(g) > max) return 0u;
-    uint32_t k = put_s(out, 0u, "/stats ");
+    uint32_t k = put_s(out, 0u, "stats ");
     k = put_s(out, k, g->name);
     for (uint32_t i = 0; i < g->n; i++) {
         out[k++] = ' ';

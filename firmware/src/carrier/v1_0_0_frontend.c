@@ -53,6 +53,8 @@ bool rf_v1_0_0_frontend_init(void)
  * consistency prevents both from observing the other as idle. A frame
  * already in the FIFO drains in 123 us during the 5 ms field guard. */
 static atomic_bool s_reader, s_sending;
+static atomic_bool s_gap, s_feedback;
+static bool s_pending_feedback;
 static bool s_pending;   /* core1 alone owns the frame and coalesces updates */
 /* Core1 changes this only between frames. Keep tracking the field on
  * core0 so restoring the hold also covers an already active reader. */
@@ -82,11 +84,24 @@ bool rf_leds_reader_hold(bool on)
     return true;
 }
 
-bool rf_v1_0_0_frame_begin(void)
+/* Same publish-before-check handshake as the field hold. Only console
+ * status frames may use a gap, never a stress pattern or a manual frame. */
+bool rf_leds_reader_gap(bool idle)
 {
+    s_gap = idle;
+    return idle || !s_feedback;
+}
+
+bool rf_v1_0_0_frame_begin(bool feedback)
+{
+    s_feedback = feedback && s_hold_enabled;
     s_sending = s_hold_enabled;
-    s_pending = s_hold_enabled && s_reader;
-    if (s_pending) s_sending = false;
+    s_pending = s_hold_enabled && s_reader && !(feedback && s_gap);
+    s_pending_feedback = s_pending && feedback;
+    if (s_pending) {
+        s_sending = false;
+        s_feedback = false;
+    }
     return !s_pending;
 }
 
@@ -95,9 +110,10 @@ void rf_v1_0_0_frame_end(void)
     /* Only core1 writes. Count complete FIFO submissions, including black. */
     atomic_store_explicit(&s_frames, rf_leds_frames() + 1u, memory_order_relaxed);
     s_sending = false;
+    s_feedback = false;
 }
 
 bool rf_v1_0_0_frame_pending(void)
 {
-    return s_pending && (!s_hold_enabled || !s_reader);
+    return s_pending && (!s_hold_enabled || !s_reader || (s_pending_feedback && s_gap));
 }

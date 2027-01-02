@@ -24,6 +24,7 @@
  * tud_task has not processed yet (at most one core1 step). */
 #include "usb_app.h"
 #include "hal/rf_status_led.h"
+#include "hal/rf_leds.h"
 
 #include <stddef.h>
 
@@ -49,6 +50,7 @@ static uint8_t s_reenum;
 static uint32_t s_reenum_ms;
 static bool s_save_posted, s_save_done, s_save_ok;
 static uint8_t s_save_mode;
+static rf_settings_t s_save_rgb;   /* lent until the response, even after a timeout */
 static uint16_t s_save_seq;
 
 static void fa_sync(uint32_t now_ms)
@@ -118,7 +120,7 @@ static bool save_post_wait(void *ctx)
         rq.seq = rf_mb_next_seq(RF_SRC_BOOT);
         rq.a[0] = s_save_mode;
         rq.a[1] = rq.a[2] = 0u;
-        rq.p = (void *)0;
+        rq.p = s_save_mode == RF_SET_SAVE_RGB ? &s_save_rgb : NULL;
         if (!rf_mb_req_push(RF_LANE_FLASH, &rq)) return false;
         s_save_seq = rq.seq;
         s_save_posted = true;
@@ -128,6 +130,19 @@ static bool save_post_wait(void *ctx)
 }
 
 bool usb_msc_switch_pending(void) { return s_save_posted && !s_save_done; }
+
+usb_rgb_result_t usb_rgb_save(void)
+{
+    if (usb_msc_pending()) return USB_RGB_BUSY;
+    s_save_rgb.led_mode = (uint8_t)(rf_leds_get_effect(s_save_rgb.led_rgb) + 1u);
+    s_save_rgb.led_speed = rf_leds_speed();
+    s_save_rgb.led_level = rf_leds_level();
+    s_save_posted = s_save_done = s_save_ok = false;
+    s_save_mode = RF_SET_SAVE_RGB;
+    if (!rf_core1_wait(save_post_wait, NULL, USB_MSC_SYNC_TICKS))
+        return s_save_posted ? USB_RGB_PENDING : USB_RGB_FAILED;
+    return s_save_ok ? USB_RGB_SAVED : USB_RGB_FAILED;
+}
 
 int usb_msc_switch(bool on)
 {
@@ -151,16 +166,20 @@ int usb_msc_switch(bool on)
 
 /* Apply the result even when the wait has expired. A failed late save
  * re-opens the old function for I/O. */
-static void switch_saved(bool ok)
+static void settings_saved(bool ok)
 {
     s_save_done = true;
     s_save_ok = ok;
+    if (s_save_mode == RF_SET_SAVE_RGB) {
+        if (ok) rm_settings_rgb_set(rf_core1_rm(), &s_save_rgb);
+        return;
+    }
     if (!ok) {
         usb_msc_set_enabled(usb_desc_msc_enabled());
         return;
     }
     const bool on = s_save_mode == RF_SET_SAVE_USB_MSC_ON;
-    rm_settings_byte_set(rf_core1_rm(), (uint32_t)offsetof(rf_settings_t, rsvd2),
+    rm_settings_byte_set(rf_core1_rm(), (uint32_t)offsetof(rf_settings_t, usb_flags),
                          on ? 0u : (uint8_t)RF_SET_USB_MSC_OFF);
     usb_desc_set_msc(on);
     usb_msc_set_enabled(on);
@@ -181,7 +200,7 @@ bool usb_app_rsp(const rf_rsp_t *rs)
 {
     if (rs->src == (uint8_t)RF_SRC_BOOT && rs->op == (uint8_t)RF_OP_SETTINGS_SAVE) {
         if (usb_msc_switch_pending() && rs->seq == s_save_seq)
-            switch_saved(rs->rc == (int32_t)RF_RC_OK);
+            settings_saved(rs->rc == (int32_t)RF_RC_OK);
         return true;
     }
     if (rs->src == (uint8_t)RF_SRC_CDC) return usb_cdc_rsp(rs);

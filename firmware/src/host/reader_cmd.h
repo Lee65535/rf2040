@@ -74,7 +74,7 @@ typedef struct {
 } reader_fscan_t;
 
 /* The lent job. core1 owns it except between a post and its response (rf_mb_lend_t rules, rf_mailbox.h).
- * core1 zeroes it before parsing a new line and again after the final step (the MIFARE key is never kept). */
+ * core1 zeroes it before parsing a new line and again after the final step (the console history stores the original line separately). */
 typedef struct {
     /* ---- in: written by reader_cmd_parse (core1), read-only for core0 ---- */
     uint8_t  cmd;               /* reader_cmd_id_t */

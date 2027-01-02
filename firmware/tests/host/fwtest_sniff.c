@@ -132,6 +132,11 @@ uint32_t rf_thresh_apply(uint16_t duty)
     g_now += 137u;   /* setup time must not move the first meter's timestamp origin */
     return 137u;
 }
+void rf_leds_set_speed(uint8_t percent) { (void)percent; }
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
+{
+    (void)effect; (void)r; (void)g; (void)b;
+}
 void rf_leds_selftest_start(void) {}
 void rf_leds_brightness(uint8_t level) { (void)level; }
 bool rf_leds_step(uint32_t now_us) { (void)now_us; return false; }

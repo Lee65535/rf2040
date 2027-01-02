@@ -372,6 +372,20 @@ void rm_settings_set(rm_t *m, const uint8_t rec[RM_SET_LEN])
     RM_THREAD_UNLOCK(s);
 }
 
+/* Preserve unrelated, uncommitted host edits. A later host save already
+ * in flight owns its shadow and supersedes this console save. */
+void rm_settings_rgb_set(rm_t *m, const rf_settings_t *rgb)
+{
+    uint32_t s = RM_THREAD_LOCK();
+    if (rm_lend_free_(&m->lent_set, rm_seq_done_())) {
+        m->set_shadow[offsetof(rf_settings_t, led_level)] = rgb->led_level;
+        m->set_shadow[offsetof(rf_settings_t, led_mode)] = rgb->led_mode;
+        m->set_shadow[offsetof(rf_settings_t, led_speed)] = rgb->led_speed;
+        for (unsigned i = 0; i < 3; i++) m->set_shadow[offsetof(rf_settings_t, led_rgb) + i] = rgb->led_rgb[i];
+    }
+    RM_THREAD_UNLOCK(s);
+}
+
 void rm_settings_byte_set(rm_t *m, uint32_t idx, uint8_t v)
 {
     uint32_t s = RM_THREAD_LOCK();

@@ -187,6 +187,11 @@ uint32_t rf_pers_export(uint8_t *img, uint32_t max) { (void)img; (void)max; retu
 rf_pers_kind_t rf_pers_loaded(void) { return RF_PERS_NONE; }
 bool rf_pers_running(void) { return false; }
 void rf_pers_set_cal_cancel(bool (*cancel)(void)) { (void)cancel; }
+void rf_leds_set_speed(uint8_t percent) { (void)percent; }
+void rf_leds_effect(rf_led_effect_t effect, uint8_t r, uint8_t g, uint8_t b)
+{
+    (void)effect; (void)r; (void)g; (void)b;
+}
 void rf_leds_selftest_start(void) {}
 void rf_leds_brightness(uint8_t level) { (void)level; }
 bool rf_leds_step(uint32_t now_us) { (void)now_us; return false; }

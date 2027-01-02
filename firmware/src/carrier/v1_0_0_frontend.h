@@ -11,7 +11,7 @@ bool rf_v1_0_0_frontend_init(void);
 
 /* Core1 calls begin before it writes the PIO FIFO. A rejected frame is
  * coalesced into the next frame. Only a successful begin needs an end. */
-bool rf_v1_0_0_frame_begin(void);
+bool rf_v1_0_0_frame_begin(bool feedback);
 void rf_v1_0_0_frame_end(void);
 bool rf_v1_0_0_frame_pending(void);
 

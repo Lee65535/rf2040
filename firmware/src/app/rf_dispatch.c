@@ -826,6 +826,10 @@ bool rf_dispatch_iter(void)
 {
     S.iters++;
     rf_status_beat();
+#if RF2040_READER_CMD && RF2040_CARRIER_V1_0_0
+    /* Close the idle window before even a raw transfer can inherit the field. */
+    if (D.reader.open && !rf_leds_reader_gap(false)) return true;
+#endif
     rf_req_t rq;
     if (D.def_n != 0u && def_pick(&rq)) {
         execute(&rq);
@@ -858,6 +862,9 @@ bool rf_dispatch_iter(void)
         return true;
     }
     S.idles++;
+#if RF2040_READER_CMD && RF2040_CARRIER_V1_0_0
+    if (D.reader.open) (void)rf_leds_reader_gap(true);
+#endif
     rf_status_idle(true);
     if (rf_mb_req_count(RF_LANE_FLASH) == 0u && rf_mb_req_count(RF_LANE_REQ) == 0u) {
         DISP_WFE();

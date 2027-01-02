@@ -12,6 +12,8 @@
  *                        holds. NFCStatus 0x0001 (DONE, as SettingsCtl 2 / 3) or 0x0040.
  *                        a[0] 1 / 2 (console /msc, p = NULL): read the active record from flash, set
  *                        the USB MSC flag (on / off) and save it, keeping every other field.
+ *                        a[0] 3 (rgb save): merge only LED mode, colour, speed and level from
+ *                        the lent snapshot into the latest active record.
  *   RF_OP_FAT_FLUSH      a[0] = 4 KB sector index 0..31 of the volume, p = one MSC cache buffer:
  *                        rf_vol_flush_sector (metadata blocks journalled, rule 7 + review fix).
  *                        0x0040 on an error.

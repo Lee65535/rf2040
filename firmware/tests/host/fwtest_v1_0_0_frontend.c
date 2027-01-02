@@ -92,38 +92,44 @@ static void test_pins(void)
 static void test_led_hold(void)
 {
     assert(rf_leds_reader_hold(true));
+    assert(!rf_v1_0_0_frame_begin(true));
+    assert(rf_leds_reader_gap(true));
+    assert(rf_v1_0_0_frame_pending() && rf_v1_0_0_frame_begin(true));
+    assert(!rf_leds_reader_gap(false));   /* no RF takeover mid-frame */
+    rf_v1_0_0_frame_end();
+    assert(rf_leds_reader_gap(false) && !rf_v1_0_0_frame_begin(true));
     /* Core1 stalls just after announcing intent in frame_begin(). Core0
      * requests a new reader profile while the previous field is still on. */
     s_sending = true;
     const uint32_t held_at = g_us;
     assert(rf_leds_reader_hold(true));
     assert(g_us == held_at);
-    assert(!rf_v1_0_0_frame_begin() && !rf_v1_0_0_frame_pending());
-    assert(!rf_v1_0_0_frame_begin());   /* another update while the field is on */
+    assert(!rf_v1_0_0_frame_begin(false) && !rf_v1_0_0_frame_pending());
+    assert(!rf_v1_0_0_frame_begin(false));   /* another update while the field is on */
     rf_field_off();                 /* OOK pause */
     assert(!rf_v1_0_0_frame_pending());
     rf_field_release();             /* reset or tag/sniffer takeover */
     assert(g_off == 2u && rf_v1_0_0_frame_pending());
-    assert(rf_v1_0_0_frame_begin() && !rf_v1_0_0_frame_pending());
+    assert(rf_v1_0_0_frame_begin(false) && !rf_v1_0_0_frame_pending());
     /* An interrupted writer can't stall the reader forever, even across timer wrap. */
     const uint32_t start = g_us = UINT32_MAX - 500u;
     assert(!rf_leds_reader_hold(true));
     assert(g_us - start == 1100u);
     rf_v1_0_0_frame_end();
-    assert(rf_v1_0_0_frame_begin());    /* the timed-out request released the hold */
+    assert(rf_v1_0_0_frame_begin(false));    /* the timed-out request released the hold */
     rf_v1_0_0_frame_end();
     assert(rf_leds_reader_hold(true) && rf_leds_reader_hold(false));
 
     /* A field can start during an unprotected frame without waiting.
      * Re-enabling protection must remember that field. */
     rf_leds_set_hold_enabled(false);
-    assert(rf_v1_0_0_frame_begin());
+    assert(rf_v1_0_0_frame_begin(false));
     assert(rf_leds_reader_hold(true));
     rf_v1_0_0_frame_end();
     rf_leds_set_hold_enabled(true);
-    assert(!rf_v1_0_0_frame_begin() && !rf_v1_0_0_frame_pending());
+    assert(!rf_v1_0_0_frame_begin(false) && !rf_v1_0_0_frame_pending());
     rf_field_release();
-    assert(rf_v1_0_0_frame_pending() && rf_v1_0_0_frame_begin());
+    assert(rf_v1_0_0_frame_pending() && rf_v1_0_0_frame_begin(false));
     rf_v1_0_0_frame_end();
 }
 

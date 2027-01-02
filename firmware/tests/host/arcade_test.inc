@@ -120,8 +120,8 @@ static void sc_arcade_v(void)
 static void sc_arcade_switch(void)
 {
     uboot(0,0);
-    exchange("/arcade\n", "/arcade\r\n/arcade aime taiko icca=1.7 nodes=2 player=1\r\n");
-    exchange("arcade\n", "arcade\r\n/arcade aime taiko icca=1.7 nodes=2 player=1\r\n");
+    exchange("/arcade\n", "/arcade\r\narcade aime taiko icca=1.7 nodes=2 player=1\r\n");
+    exchange("arcade\n", "arcade\r\narcade aime taiko icca=1.7 nodes=2 player=1\r\n");
     game_open(38400);
     acheck(AIME_CMD_RESET,NULL,0,AIME_STATUS_INVALID,NULL,0);
     acheck(AIME_CMD_LED_VERSION,NULL,0,0,NULL,0);
@@ -270,14 +270,14 @@ static void sc_arcade_legacy(void)
     game_empty_result();
     game_low_dtr();
     uboot(0,0);
-    exchange("arcade 16\n", "arcade 16\r\n/arcade aime taiko icca=1.6 nodes=2 player=1\r\n");
-    exchange("/arcade p2\n", "/arcade p2\r\n/arcade aime taiko icca=1.6 nodes=2 player=2\r\n");
+    exchange("arcade 16\n", "arcade 16\r\narcade aime taiko icca=1.6 nodes=2 player=1\r\n");
+    exchange("/arcade p2\n", "/arcade p2\r\narcade aime taiko icca=1.6 nodes=2 player=2\r\n");
     game_reopen(57600);
     unsigned at = mtu.host_in_n;
     game_write("\xaa\2\1\x61\5\4\1\3\xff\0\xff\0\x6f",13,15);
     CHECK(mtu.host_in_n == at + 8 && !memcmp(mtu.host_in+at,"\xaa\x82\1\x61\5\1\1\xeb",8), "1.6, player 2");
     game_reopen(115200);
-    exchange("/arcade default\n", "/arcade default\r\n/arcade aime taiko icca=1.7 nodes=2 player=1\r\n");
+    exchange("/arcade default\n", "/arcade default\r\narcade aime taiko icca=1.7 nodes=2 player=1\r\n");
     mtu_dtr(false);
     crun(5);
     game_open(115200);

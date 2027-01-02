@@ -21,6 +21,23 @@ ISO 15693 requires an explicit `v`.
 See [section 2](#2-commands-and-replies) for reply formats. The console
 supports reading and diagnostics. Card write commands return `err unsupported`.
 
+Use the up and down arrows to recall the last five console lines. Press
+Enter to run an edited line. History includes the full key in `reader mblk`.
+The firmware clears it on disconnect and never writes it to flash.
+
+### Panel feedback
+
+The panel turns white when a card command starts, blue on a successful
+read and red on an error. An empty poll or inventory stays white.
+`reader watch` updates the colour as cards arrive or leave. A single
+`reader poll` holds its result. Ctrl-C during watch, `reader stop`,
+`reader close` or disconnect clears the overlay.
+
+On 1.0.0 with `rgb hold on`, the reader can update its status between
+exchanges. Ordinary animations wait for field release, so use
+`reader close` to resume them. `rgb reader` reports whether feedback is
+enabled. `rgb reader off` disables it until `rgb reader on` or reboot.
+
 ### Carrier differences
 
 Check `info` for the firmware carrier. To see the current receiver setting
@@ -59,7 +76,7 @@ so a retry starts the field again. On DAC carriers, `index` stays zero.
 ### Receiver and RGB tests
 
 Use a stationary card and a fixed bias for comparisons. Start with
-`reader open`, `reader bias low`, then repeat with `reader bias high`.
+`rgb reader off`, `reader open`, `reader bias low`, then repeat with `reader bias high`.
 Keep the same brightness and budget throughout. Use the four conditions
 below in rotating order. Send `rgb stress off` and reassign the bias
 between blocks to release the field before changing the panel.
@@ -104,7 +121,7 @@ panel colour or self-test, or with `rgb stress off`.
   inspect decoded bytes and SOF from the EOF rise. All `*_nfc` use carrier
   periods. Zero timing can mean that a frame was never found.
 - Finish with `rgb stress off`, `reader bias auto`, `reader close`,
-  `rgb hold on` and `rgb off`. For a sensitivity check, repeat at a
+  `rgb hold on`, `rgb off` and `rgb reader on`. For a sensitivity check, repeat at a
   larger fixed gap where the dark control occasionally misses.
 
 ### Poll a single technology

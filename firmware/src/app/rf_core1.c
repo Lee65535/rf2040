@@ -351,7 +351,12 @@ void rf_core1_init(void)
                                           pins (§2.5 order; §15.10) */
     rf_hook_usb_init();                /* M3-S5: usb_app_init (src/host/usb_app.c) */
     rf_leds_brightness(st ? st->led_level : RF_SET_LED_DEFAULT);
-    rf_leds_selftest_start();
+    if (st && st->led_mode && st->led_mode <= RF_LED_RAINBOW + 1u) {
+        rf_leds_set_speed(st->led_speed);
+        rf_leds_effect((rf_led_effect_t)(st->led_mode - 1u), st->led_rgb[0], st->led_rgb[1], st->led_rgb[2]);
+    } else {
+        rf_leds_selftest_start();
+    }
     boot_post_store();
 }
 

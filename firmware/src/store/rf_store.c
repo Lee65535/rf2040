@@ -327,6 +327,17 @@ int32_t rf_hook_flash_op(const rf_req_t *rq, uint16_t *nfc_status)
     case RF_OP_SETTINGS_SAVE: {
         S.settings_saves++;
         rf_settings_t s, saved;
+        if (rq->a[0] == RF_SET_SAVE_RGB && rq->src == RF_SRC_BOOT && rq->p) {
+            const rf_settings_t *rgb = rq->p;
+            (void)rf_settings_load_dev(&s_dev, &s);
+            s.led_level = rgb->led_level;
+            s.led_mode = rgb->led_mode;
+            s.led_speed = rgb->led_speed;
+            for (unsigned i = 0; i < 3; i++) s.led_rgb[i] = rgb->led_rgb[i];
+            e = rf_settings_save_dev(&s_dev, &s, &saved);
+            ok_st = RM_ST_DONE;
+            break;
+        }
         if (rq->a[0] == RF_SET_SAVE_USB_MSC_ON || rq->a[0] == RF_SET_SAVE_USB_MSC_OFF) {
             (void)rf_settings_load_dev(&s_dev, &s);   /* active record: keep every other field */
             rf_settings_set_usb_msc(&s, rq->a[0] == RF_SET_SAVE_USB_MSC_ON);

@@ -26,8 +26,10 @@ void rf_settings_encode(const rf_settings_t *s, uint8_t out[RF_SET_REC_SIZE])
     put16(out + 16, s->boot_mode);
     put16(out + 18, s->boot_rfconfig);
     put16(out + 20, s->boot_tag_addr);
-    put16(out + 22, s->rsvd);
-    for (uint32_t i = 0; i < 4u; i++) out[24 + i] = s->rsvd2[i];
+    out[22] = s->led_mode;
+    out[23] = s->led_speed;
+    out[24] = s->usb_flags;
+    for (uint32_t i = 0; i < 3u; i++) out[25 + i] = s->led_rgb[i];
     put32(out + RF_SET_CRC_OFF, s->crc32);
 }
 
@@ -44,8 +46,10 @@ void rf_settings_decode(const uint8_t in[RF_SET_REC_SIZE], rf_settings_t *s)
     s->boot_mode = get16(in + 16);
     s->boot_rfconfig = get16(in + 18);
     s->boot_tag_addr = get16(in + 20);
-    s->rsvd = get16(in + 22);
-    for (uint32_t i = 0; i < 4u; i++) s->rsvd2[i] = in[24 + i];
+    s->led_mode = in[22];
+    s->led_speed = in[23];
+    s->usb_flags = in[24];
+    for (uint32_t i = 0; i < 3u; i++) s->led_rgb[i] = in[25 + i];
     s->crc32 = get32(in + RF_SET_CRC_OFF);
 }
 
@@ -61,9 +65,7 @@ void rf_settings_seal(rf_settings_t *s)
     s->magic = RF_SET_MAGIC;
     s->version = RF_SET_VERSION;
     s->len = (uint16_t)sizeof(rf_settings_t);
-    s->rsvd = 0;
-    s->rsvd2[0] &= RF_SET_USB_MSC_OFF;   /* keep the USB MSC flag, normalize its reserved bits */
-    for (uint32_t i = 1u; i < 4u; i++) s->rsvd2[i] = 0;
+    s->usb_flags &= RF_SET_USB_MSC_OFF;   /* keep the USB MSC flag, normalize its reserved bits */
     s->crc32 = rec_crc(s);
 }
 
@@ -77,7 +79,8 @@ void rf_settings_defaults(rf_settings_t *s)
     s->boot_mode = 0;
     s->boot_rfconfig = 0;
     s->boot_tag_addr = 0;
-    for (uint32_t i = 0; i < 4u; i++) s->rsvd2[i] = 0;
+    s->led_mode = s->led_speed = s->usb_flags = 0;
+    for (uint32_t i = 0; i < 3u; i++) s->led_rgb[i] = 0;
     rf_settings_seal(s);
 }
 
